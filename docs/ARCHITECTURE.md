@@ -236,7 +236,7 @@ history and flow screens in one green visual language (`a181ce7`); canonical dom
 credit (`ac0cee6`). Uncommitted at 11-11: the Product page cards (ExecutiveSummaryCard, ScoreBreakdownPanel, summary
 section) being moved from the old dark slate classes to the light design tokens.
 
-**Phase 10 — Usability pass before the App Store (2026-12-26, live since that evening: migrations 0018-0020, Worker, catalogue correction, web; the iOS build is not uploaded yet).** A
+**Phase 10 — Usability pass before the App Store (2026-12-26, live since that evening: migrations 0018-0020, Worker, catalogue correction, web; iOS 1.0.0 (1) is in App Review, built from c690226).** A
 barcode already on the phone opens its result directly (the "already exists" screen is gone: its "register again" led
 through three photos to the same stored result). Lookups show progress and cannot run twice; hand-typed barcodes are
 checked (`src/utils/barcode.ts`); offline is no longer reported as "unknown product". History keeps 200 scans, photos
