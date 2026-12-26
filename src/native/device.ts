@@ -5,7 +5,7 @@
 import { App } from "@capacitor/app";
 import type { CapacitorBarcodeScannerPlugin } from "@capacitor/barcode-scanner";
 import { Camera, type MediaResult } from "@capacitor/camera";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin, SystemBars, SystemBarsStyle } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Haptics, ImpactStyle } from "@capacitor/haptics";
 import { Share } from "@capacitor/share";
@@ -114,6 +114,11 @@ export async function shareText(title: string, text: string): Promise<void> {
   } catch (error) {
     if (!isCancel(error)) throw error;
   }
+}
+
+/** White clock and battery over the dark camera screens, dark elsewhere. */
+export function setDarkScreen(dark: boolean): void {
+  void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
 }
 
 // Two files written in turn: if the app is closed halfway through a write,

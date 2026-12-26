@@ -1,0 +1,33 @@
+{
+  "originHash" : "6c846f0d81d889def73a2ca087f1301a7aaa827eb54da4e4329eaffcc97f14fa",
+  "pins" : [
+    {
+      "identity" : "ion-ios-camera",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ionic-team/ion-ios-camera.git",
+      "state" : {
+        "revision" : "ad80650aee77e08b5f14e711f7a281d3fb8421b5",
+        "version" : "2.0.2"
+      }
+    },
+    {
+      "identity" : "ion-ios-filesystem",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ionic-team/ion-ios-filesystem.git",
+      "state" : {
+        "revision" : "549c18ad9d9bb70d05df37cc3f6f7aa7f5d0ee52",
+        "version" : "2.0.1"
+      }
+    },
+    {
+      "identity" : "osbarcodelib-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/OutSystems/OSBarcodeLib-iOS.git",
+      "state" : {
+        "revision" : "e842717f8dc0080c47e95f0558c9b3c699f1086b",
+        "version" : "3.1.0"
+      }
+    }
+  ],
+  "version" : 3
+}

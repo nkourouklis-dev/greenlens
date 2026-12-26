@@ -1,4 +1,5 @@
-import type { ReactNode, RefObject } from "react";
+import { useEffect, type ReactNode, type RefObject } from "react";
+import { isApp } from "../native/runtime";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Check } from "lucide-react";
 import { useHideAppChrome } from "../hooks/useAppChrome";
@@ -72,6 +73,12 @@ export default function CameraScreen({
 }: CameraScreenProps) {
   const navigate = useNavigate();
   useHideAppChrome();
+
+  useEffect(() => {
+    if (!isApp) return;
+    void import("../native/device").then((device) => device.setDarkScreen(true));
+    return () => void import("../native/device").then((device) => device.setDarkScreen(false));
+  }, []);
 
   function goBack() {
     // Opened directly (a shared link, a reload): there is no in-app page to

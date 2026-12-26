@@ -1,7 +1,7 @@
 # GreenLens — Architecture, History and Working Agreements
 
 Local web and Worker changes, 2026-12-26. Deployment and remote data updates are separate.
-For this release, apply migration 0018 to the target database, provision the SCAN_LIMIT binding,
+For this release, apply migrations 0018 to 0020 to the target database, provision the SCAN_LIMIT binding,
 verify the Worker in staging, then release the matching client. Older Workers may publish photographs
 submitted by consumers. Do not mix the updated consent screen with an older upload handler.
 
@@ -117,6 +117,15 @@ photos), `/api/admin/photos/file`, `/api/admin/scan-failures`, `/api/admin/usage
 Open Food Facts shortcut (no Azure, no AI): `GET /api/product/off/:barcode` (what OFF holds: `dataAvailability` from `offAvailability.ts`) and
 `POST /api/analysis/from-off` (full result from the record's ingredient list + per-100 table; stored results always win; a new photograph creates a private result; no catalogue copy is drafted for it).
 Every response carries `x-request-id`; `wrangler tail` plus stage-timing lines reassemble a whole scan.
+
+### Store apps (Capacitor 9, `com.stoaops.greenlens`)
+`npm run app:sync` builds the web client with `--mode app` (`.env.app`) into `dist-app` and copies it to `ios/` and
+`android/`. The bundle has no admin pages. `src/native/runtime.ts` holds `isApp`; everything that touches the phone is
+in `src/native/device.ts`: the native barcode scanner, camera app, photo picker, share sheet and the history files
+(`src/services/appStorage.ts`, two files written in turn, excluded from cloud backup). The apps call the Worker from
+`capacitor://localhost` and `https://localhost`, both listed whole in `worker/cors.ts`. iOS 1.0.0 (1) archives and
+exports for the App Store. Android is parked: the project exists but has not been built or tested.
+A catalogue photo is public only when `product_photos.approved = 1` (migration 0020).
 
 ## 5. Core flows
 

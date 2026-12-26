@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GreenLens</string>
+    <string name="title_activity_main">GreenLens</string>
+    <string name="package_name">com.stoaops.greenlens</string>
+    <string name="custom_url_scheme">com.stoaops.greenlens</string>
+</resources>

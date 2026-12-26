@@ -390,7 +390,7 @@ export default function Scan() {
           <p className="text-sm text-white/80">Η κάμερα είναι κλειστή</p>
         </div>
       ) : null}
-      label={isPaused ? "Πληκτρολόγηση" : "Σάρωση barcode"}
+      label={isPaused && !(isApp && !wantsManual) ? "Πληκτρολόγηση" : "Σάρωση barcode"}
       guide="barcode"
       scanning={isScanning && !barcode}
       hint={
