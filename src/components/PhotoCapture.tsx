@@ -225,15 +225,16 @@ export default function PhotoCapture({
   // that is still being initialised.
   const filePicker = usePhotoFilePicker(acceptFile);
 
-  // The apps use the phone's camera app and photo picker: they focus on small
-  // print by themselves and hand over only the photo that was chosen.
-  async function fromPhone(source: "camera" | "gallery") {
+  // The apps use the phone's camera app, which focuses on small print by
+  // itself. The gallery stays the file input: the system picker behind it
+  // hands over one photo without asking for access to the library.
+  async function openPhoneCamera() {
     if (isCapturing) return;
     setIsCapturing(true);
     setPhoneError("");
     try {
-      const device = await import("../native/device");
-      const photo = await (source === "camera" ? device.takePhoto() : device.choosePhoto());
+      const { takePhoto: takePhonePhoto } = await import("../native/device");
+      const photo = await takePhonePhoto();
       if (photo) acceptFile(photo);
     } catch (caught) {
       setPhoneError(caught instanceof Error ? caught.message : "Δοκίμασε ξανά.");
@@ -242,10 +243,8 @@ export default function PhotoCapture({
     }
   }
 
-  const openGallery = isApp ? () => void fromPhone("gallery") : filePicker.open;
-
   function retake() {
-    if (isApp) return void fromPhone("camera");
+    if (isApp) return void openPhoneCamera();
     setFile(null);
     setIsBlurry(false);
     setPreviewUrl((currentPreviewUrl) => {
@@ -299,7 +298,7 @@ export default function PhotoCapture({
         ) : null
       }
     >
-      {consented && !isApp && filePicker.input}
+      {consented && filePicker.input}
 
       {!consented ? (
         <>
@@ -373,7 +372,7 @@ export default function PhotoCapture({
               <RotateCcw size={16} />
               Νέα λήψη
             </button>
-            <button type="button" onClick={openGallery} disabled={isSaving} className={secondaryButton}>
+            <button type="button" onClick={filePicker.open} disabled={isSaving} className={secondaryButton}>
               <ImageIcon size={16} />
               Από συλλογή
             </button>
@@ -412,7 +411,7 @@ export default function PhotoCapture({
             <>
               <button
                 type="button"
-                onClick={() => void fromPhone("camera")}
+                onClick={() => void openPhoneCamera()}
                 disabled={isCapturing}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99] disabled:opacity-60"
               >
@@ -420,7 +419,7 @@ export default function PhotoCapture({
                 Άνοιγμα κάμερας
               </button>
               <div className="flex">
-                <button type="button" onClick={openGallery} disabled={isCapturing} className={secondaryButton}>
+                <button type="button" onClick={filePicker.open} disabled={isCapturing} className={secondaryButton}>
                   <ImageIcon size={16} />
                   Από συλλογή
                 </button>
@@ -430,7 +429,7 @@ export default function PhotoCapture({
             <div className="flex items-center justify-between px-2">
               <button
                 type="button"
-                onClick={openGallery}
+                onClick={filePicker.open}
                 aria-label="Επιλογή από αρχείο ή συλλογή"
                 className="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface text-ink transition active:scale-95"
               >
@@ -456,7 +455,7 @@ export default function PhotoCapture({
                is the primary action. */
             <button
               type="button"
-              onClick={openGallery}
+              onClick={filePicker.open}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent"
             >
               <ImageIcon size={20} />

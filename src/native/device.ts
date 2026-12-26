@@ -91,23 +91,6 @@ export async function takePhoto(): Promise<File | null> {
   }
 }
 
-/** The system photo picker: the app only ever sees the photo that was chosen. */
-export async function choosePhoto(): Promise<File | null> {
-  try {
-    const { results } = await Camera.chooseFromGallery({
-      quality: PHOTO_QUALITY,
-      targetWidth: PHOTO_SIDE,
-      targetHeight: PHOTO_SIDE,
-    });
-    const media = results[0];
-    // Never delete here: on some phones this is the person's own original.
-    return await toFile(media && { ...media, uri: undefined });
-  } catch (error) {
-    if (isCancel(error)) return null;
-    throw new Error("Η φωτογραφία δεν άνοιξε. Δοκίμασε άλλη.");
-  }
-}
-
 export async function shareText(title: string, text: string): Promise<void> {
   try {
     await Share.share({ title, text, dialogTitle: "Κοινοποίηση" });

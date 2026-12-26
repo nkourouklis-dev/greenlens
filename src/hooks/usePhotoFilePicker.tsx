@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { isApp } from "../native/runtime";
 
 /**
  * Picking a photo from the device instead of shooting one live.
@@ -32,7 +33,8 @@ export function usePhotoFilePicker(onFile: (file: File) => void): {
     <input
       ref={inputRef}
       type="file"
-      accept="image/*"
+      // Named formats make the iPhone hand over a JPEG instead of a HEIC.
+      accept={isApp ? "image/jpeg,image/png" : "image/*"}
       className="hidden"
       onChange={(event) => {
         const file = event.target.files?.[0];
