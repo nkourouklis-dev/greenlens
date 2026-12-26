@@ -117,3 +117,38 @@ export function detectProductType(
 
   return "unknown";
 }
+
+/**
+ * Words only a food label uses, in the languages packs sold in Greece carry.
+ * Consulted when the short marker list above finds nothing on either side: a
+ * German chocolate, a cola or a tomato passata used to end up "unknown" and
+ * lose its score.
+ */
+const FOOD_WORDS =
+  /(?:χυμο[ςιυ]|πηκτινη|ερυθριτολη|στεβιολη|γλυκαντικ|τοματα|σιμιγδαλι|βρωμη|κριθαρ|αραβοσιτ|ρυθμιστη[ςσ]? οξυτητα|ανθρακουχο νερο|(?:ανθεων|θυμαρισιο|ελατησιο|πευκοθυμαρο) μελι|μελι (?:ανθεων|θυμαρισιο|ελατ|πευκ)|\b(?:maltodextrin|glucose syrup|acidity regulator|acidifiers?|sweeteners?|carbonated water|sparkling water|fruit juice|oats?|barley|rice flour|zucker|weizen\w*|\w*milch\w*|kakao\w*|palmol|azucar|harina|leche|agua carbonatada|acidulante|sucre|farine|ble|lait|jus de|zucchero|farina|latte|semola|grano duro|durum|psenic\w*|secer|mleko)\b)/u;
+
+function fold(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+/**
+ * The type used for scoring. The label's own words decide; when they do not,
+ * wording found only on foods, or a nutrition table (which cosmetics never
+ * print), settles it. A label with cosmetic wording is never turned into a
+ * food here, and one with no evidence either way stays "unknown", which gets
+ * no score.
+ */
+export function resolveProductType(
+  text: string,
+  context: { title?: string | null; hasNutrition?: boolean } = {},
+): "food" | "cosmetic" | "unknown" {
+  const detected = detectProductType(text);
+
+  if (detected !== "unknown") return detected;
+  if (context.hasNutrition) return "food";
+  if (/\b(?:aqua|parfum)\b/i.test(text)) return "unknown";
+
+  return FOOD_WORDS.test(fold(`${context.title ?? ""} ${text}`))
+    ? "food"
+    : "unknown";
+}

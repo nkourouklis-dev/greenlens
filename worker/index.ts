@@ -1,5 +1,5 @@
 ﻿import { timedStage } from "./stageTiming";
-import { afterResponse, bindExecutionContext } from "./background";
+import { bindExecutionContext } from "./background";
 import {
   validateOcrRequest,
   type OcrResponse,
@@ -9,7 +9,6 @@ import {
   extractWithAzureOcr,
 } from "./azureOcr";
 import {
-  parseAnalysis,
   type WorkerAnalysisResult,
 } from "./analysis";
 import { parseReport, type ProductReport } from "./productReports";
@@ -28,29 +27,19 @@ import {
   type UsageReport,
 } from "./usage";
 import {
-  classifyAllergenFindings,
-  withoutAllergenOnlyItems,
-  withoutContradictedFreeFromClaims,
   type AllergenNotice,
 } from "./allergens";
 import {
-  scoreInterpretation,
   scoringVersion,
   type WorkerScore,
 } from "./scoring";
 import {
   buildExecutiveSummary,
   buildIngredientInsights,
-  groundIngredientFindings,
   type ExecutiveSummary,
   type IngredientInsight,
 } from "./ingredientInsights";
 import { type D1Like } from "./ingredientKnowledge";
-import {
-  loadScoringRules,
-  productRules,
-  matchScoringRules,
-} from "./ingredientRules";
 import {
   lookupCachedProduct,
   incrementProductScanCount,
@@ -75,13 +64,11 @@ import {
   normalizeProductName,
   updateProductName,
   fillMissingProductBrand,
-  applyAssistantDraftCopy,
   PRODUCT_NAME_MAX_LENGTH,
   type AdminProductListItem,
   type AdminProductDetail,
 } from "./adminProducts";
 import {
-  rescoreChemicalResult,
   nutritionEvidenceForRecompute,
   rescoreFoodIngredients,
   rescoreFoodNutrition,
@@ -116,7 +103,7 @@ import {
   type ProductIdentity,
 } from "./identify";
 import { composeDisplayTitle } from "../src/utils/productTitle";
-import { explainFoodScore, withScoreExplanation } from "./scoreExplanation";
+import { explainFoodScore } from "./scoreExplanation";
 import { readOcrTexts, saveOcrTexts } from "./ocrLog";
 import {
   NUTRITION_VISION_PROMPT,
@@ -129,10 +116,7 @@ import {
 import {
   evaluateNutrition,
   resolveNutritionEvidence,
-  scoreForProductType,
   scoreNutritionOnly,
-  sweetenerFrom,
-  addedSugarFrom,
 } from "./foodScore";
 import { ingredientListFromLabel } from "./ingredientShares";
 import type { NutritionFacts } from "./nutritionFacts";
@@ -151,8 +135,9 @@ import {
   extractIngredientText,
 } from "./ingredientText";
 import { labelWarnings, reconcileWarnings, separateTraces, outsideScope, invalidResultReason, chemicalMessage, unsupportedMessage } from "./labelSafety";
-import { detectProductType } from "./productType";
-import { buildDeterministicAnalysis } from "./deterministicAnalysis";
+import { resolveProductType } from "./productType";
+import { interpretIngredients } from "./ingredientPipeline";
+import { buildDeterministicNutrition } from "./nutritionFindings";
 import {
   inspectNutritionPanel,
   type NutritionPanelRead,
@@ -179,7 +164,6 @@ import {
   extractNutritionData,
 } from "./nutritionExtraction";
 import {
-  parseNutritionAnalysis,
   type WorkerNutritionResult,
 } from "./nutritionAnalysis";
 import {
@@ -188,7 +172,6 @@ import {
   type NutritionInsight,
 } from "./nutritionInsights";
 import {
-  parseChemicalAnalysis,
   type WorkerChemicalResult,
 } from "./chemicalAnalysis";
 import {
@@ -703,7 +686,7 @@ function catalogueResult(cached: import("./productCache").CachedProduct): JsonBo
   if (reason) view.score = insufficientScore([reason], 0);
   if (cached.category === "ingredients" && source) {
     const { notice } = labelWarnings(source, [source, ...texts], raw.productType === "cosmetic");
-    view.allergenNotice = reconcileWarnings(notice, raw.allergenNotice as import("./allergens").AllergenNotice | null);
+    view.allergenNotice = reconcileWarnings(notice, raw.allergenNotice as AllergenNotice | null, raw.productType === "cosmetic");
   }
   return view as JsonBody;
 }
@@ -1460,101 +1443,6 @@ async function runAssistDraft(
     origin,
     requestId,
   );
-}
-
-/**
- * Writes a brand-new product's first catalogue copy automatically, right
- * after its very first scan is cached (see the isNewProduct callers below)
- * — the same draft the admin's "Πρόταση κειμένου" button would produce,
- * applied immediately instead of waiting for someone to click through to
- * every new barcode by hand.
- *
- * Deliberately does not mark the row 'verified': this is an unreviewed AI
- * draft standing in for empty copy, not a human sign-off, so it must stay
- * exactly as easy to override as the AI-generated fields already are. Only
- * `summary` and the three executiveSummary fields are touched — everything
- * else on the row (score, findings, sourceText, status) is left alone.
- *
- * Best-effort and silent: this runs after the scan response that matters
- * has already been decided, so a failure here (model hiccup, D1 hiccup)
- * must never surface as a scan failure to the person who just took the
- * photo.
- */
-/** An analysis with the assistant's copy written into it. */
-function withDraftCopy(
-  analysisResult: Record<string, unknown>,
-  draft: AssistantDraft,
-): Record<string, unknown> {
-  const executiveSummary = isRecord(analysisResult.executiveSummary)
-    ? analysisResult.executiveSummary
-    : {};
-
-  return {
-    ...analysisResult,
-    copySource: "auto" as const,
-    summary: draft.summary || analysisResult.summary,
-    executiveSummary: {
-      ...executiveSummary,
-      overallVerdict:
-        draft.overallVerdict || executiveSummary.overallVerdict,
-      highlights:
-        draft.highlights.length > 0
-          ? draft.highlights
-          : executiveSummary.highlights,
-      watchOutFor:
-        draft.watchOutFor.length > 0
-          ? draft.watchOutFor
-          : executiveSummary.watchOutFor,
-    },
-  };
-}
-
-async function autoApplyAssistantDraft(
-  env: Env,
-  barcode: string,
-  options?: { includeVerified?: boolean },
-): Promise<void> {
-  try {
-    const before = await getAdminProduct(env.DB, barcode);
-
-    // A person's wording is theirs: never regenerate over it.
-    if (before && readCopySource(before.analysisResult) === "manual") {
-      return;
-    }
-
-    const draft = await generateAssistantDraftForProduct(barcode, env);
-
-    const product = await getAdminProduct(env.DB, barcode);
-
-    if (!product || !isRecord(product.analysisResult)) {
-      return;
-    }
-
-    const updatedAnalysisResult = withDraftCopy(
-      product.analysisResult,
-      draft,
-    );
-
-    await applyAssistantDraftCopy(
-      env.DB,
-      barcode,
-      updatedAnalysisResult,
-      { includeVerified: options?.includeVerified },
-    );
-
-    console.log("admin_assist_auto_draft_applied", {
-      barcode,
-      highlights: draft.highlights.length,
-    });
-  } catch (caughtError) {
-    console.error("admin_assist_auto_draft_failed", {
-      barcode,
-      message:
-        caughtError instanceof Error
-          ? caughtError.message
-          : String(caughtError).slice(0, 300),
-    });
-  }
 }
 
 async function runAssistReport(
@@ -2475,13 +2363,6 @@ async function runAdminUpdateProduct(
       },
     });
 
-    // The score may have moved, and the words beside it argue for it.
-    if (copySource !== "manual") {
-      await afterResponse(env, requestId, "auto_copy_refresh", () =>
-        autoApplyAssistantDraft(env, barcode, { includeVerified: true }),
-      );
-    }
-
     const product = await getAdminProduct(env.DB, barcode);
 
     if (!product) {
@@ -2928,24 +2809,11 @@ async function runAdminRescoreProduct(
     );
   }
 
-  const raw = JSON.stringify(stored);
-
   try {
     let envelope: Record<string, unknown>;
     let score: WorkerScore;
 
     if (stored.contentCategory === "nutrition") {
-      const core = parseNutritionAnalysis(raw);
-
-      if (!core) {
-        return error(
-          "Η αποθηκευμένη ανάλυση δεν έχει έγκυρη μορφή.",
-          422,
-          origin,
-          requestId,
-        );
-      }
-
       const context = storedLabelContext(stored);
 
       const evidence = await evidenceForRecompute(
@@ -2953,6 +2821,12 @@ async function runAdminRescoreProduct(
         context,
         env,
         requestId,
+      );
+
+      const core = buildDeterministicNutrition(
+        evidence,
+        [sourceText, ...storedLabelTexts(stored)].join(" "),
+        1,
       );
 
       const rescored = rescoreFoodNutrition(
@@ -2965,7 +2839,8 @@ async function runAdminRescoreProduct(
       score = rescored.score;
 
       envelope = {
-        ...syncEnvelopeScoreMentions(stored, score),
+        ...stored,
+        ...core,
         alcohol: context.alcohol,
         nutritionEvidence: evidence,
         score,
@@ -2973,45 +2848,32 @@ async function runAdminRescoreProduct(
         executiveSummary: rescored.executiveSummary,
       };
     } else if (stored.contentCategory === "chemical_composition") {
-      const core = parseChemicalAnalysis(raw);
-
-      if (!core) {
-        return error(
-          "Η αποθηκευμένη ανάλυση δεν έχει έγκυρη μορφή.",
-          422,
-          origin,
-          requestId,
-        );
-      }
-
-      const rescored = await rescoreChemicalResult(
-        env.DB,
-        core,
-        sourceText,
-      );
-
-      score = rescored.score;
-
-      envelope = {
-        ...syncEnvelopeScoreMentions(stored, score),
-        sourceText: rescored.sourceText,
-        score,
-        chemicalInsights: rescored.chemicalInsights,
-        executiveSummary: rescored.executiveSummary,
-      };
+      return error(chemicalMessage, 422, origin, requestId);
     } else {
-      const core = parseAnalysis(raw);
-
-      if (!core) {
-        return error(
-          "Η αποθηκευμένη ανάλυση δεν έχει έγκυρη μορφή.",
-          422,
-          origin,
-          requestId,
-        );
-      }
+      // Only the type is taken from the stored analysis: everything else is
+      // built again from the label text, so a malformed row is repaired.
+      const storedType = stored.productType;
 
       const context = storedLabelContext(stored);
+
+      const labelTexts = [
+        ...new Set([
+          sourceText,
+          ...storedLabelTexts(stored),
+          // The original photo text: a cleaned list has lost its "may contain".
+          ...((await readOcrTexts(env.DB, barcode))?.entries ?? []).map((entry) => entry.text),
+        ]),
+      ];
+
+      // A table on another of the product's photos counts too: rows analysed
+      // before photos were read together never looked at it.
+      const panelChoice = context.nutritionPanel === null
+        ? choosePanelText(labelTexts, context.alcohol)
+        : null;
+      if (panelChoice?.read.panel) {
+        context.nutritionPanel = panelChoice.read.panel;
+        context.notices = [];
+      }
 
       const evidence = await evidenceForRecompute(
         barcode,
@@ -3020,28 +2882,70 @@ async function runAdminRescoreProduct(
         requestId,
       );
 
-      const rescored = await rescoreFoodIngredients(
-        env.DB,
-        core,
-        sourceText,
-        context,
-        evidence,
-      );
+      const graded = evaluateNutrition(evidence, null).evaluation !== null;
+      const productType =
+        storedType === "food" || storedType === "cosmetic"
+          ? storedType
+          : resolveProductType(sourceText, {
+              title: product.productName,
+              hasNutrition: graded,
+            });
+      const scoredText = cleanIngredientText(separateTraces(sourceText).ingredients);
+
+      const rescored = await interpretIngredients(env.DB, {
+        scoredText,
+        findingsText: filterIrrelevantSegments(scoredText, "ingredients", {
+          productTitle: product.productName ?? undefined,
+        }).text || scoredText,
+        labelTexts,
+        productType,
+        // This text was accepted once; its own confidence was not kept.
+        ocrConfidence: 1,
+        extractionConfidence: 1,
+        nutrition: evidence,
+        alcohol: context.alcohol,
+        notices: context.notices,
+      });
 
       score = rescored.score;
 
+      const blocked = invalidResultReason("ingredients", productType,
+        [product.productName, ...labelTexts].join(" "), score.score, graded);
+      if (blocked) score = insufficientScore([blocked], 0);
+
+      const manual = readCopySource(stored) === "manual";
+      const copy = isRecord(stored.executiveSummary) ? stored.executiveSummary : {};
+
       envelope = {
-        ...syncEnvelopeScoreMentions(stored, score),
+        ...stored,
+        ...rescored.result,
+        // A person's highlights stay; the verdict always follows the number.
+        ...(manual ? { summary: stored.summary } : {}),
+        executiveSummary: manual
+          ? {
+              ...rescored.executiveSummary,
+              highlights: copy.highlights ?? rescored.executiveSummary.highlights,
+              watchOutFor: copy.watchOutFor ?? rescored.executiveSummary.watchOutFor,
+            }
+          : rescored.executiveSummary,
         nutritionPanel: context.nutritionPanel,
+        ...(panelChoice?.read.panel ? { nutritionSourceText: panelChoice.text } : {}),
         nutritionEvidence: evidence,
         nutritionSource:
           evaluateNutrition(evidence, null).evaluation?.source ?? null,
         alcohol: context.alcohol,
-        sourceText: rescored.sourceText,
-        allergenNotice: labelWarnings(sourceText, storedLabelTexts(stored), core.productType === "cosmetic").notice,
+        sourceText: scoredText,
+        labelTexts,
+        labelClaims: rescored.labelClaims,
+        allergenNotice: reconcileWarnings(
+          rescored.allergenNotice,
+          stored.allergenNotice as AllergenNotice | null,
+          productType === "cosmetic",
+        ),
         score,
         ingredientInsights: rescored.ingredientInsights,
       };
+      if (!manual) delete envelope.copySource;
     }
 
     // A recompute that can no longer score the row — e.g. a nutrition table
@@ -3068,14 +2972,6 @@ async function runAdminRescoreProduct(
     delete envelope.reviewedByEditor;
     await env.DB.prepare("UPDATE products SET analysis_result = ?, updated_at = datetime('now') WHERE barcode = ?")
       .bind(JSON.stringify(envelope), barcode).run();
-
-    // Awaited so the copy in the response already matches the new score.
-    if (
-      readCopySource(stored) !== "manual" &&
-      (await refuseIfOverBudget(env, origin, requestId)) === null
-    ) {
-      await autoApplyAssistantDraft(env, barcode, { includeVerified: true });
-    }
 
     const updated = await getAdminProduct(env.DB, barcode);
 
@@ -3378,9 +3274,6 @@ async function runAdminAnalyzeProduct(
     }
   }
 
-  const previousAnalysis = (await getAdminProduct(env.DB, barcode))
-    ?.analysisResult;
-
   // Best-effort only — a lookup miss or D1 failure just means the noise
   // filter below has no title to match against, same as any other scan.
   const cachedForTitle = await lookupCachedProduct(env.DB, barcode);
@@ -3428,15 +3321,6 @@ async function runAdminAnalyzeProduct(
       origin,
       requestId,
     );
-  }
-
-  // A fresh analysis brings fresh generic copy; write the assistant's over it
-  // unless a person had written the previous words (which the analysis has
-  // just replaced — the version history keeps them). Awaited, not deferred:
-  // the screen shows whatever this response carries, and a verdict sitting
-  // next to the old score's wording looks like nothing happened.
-  if (readCopySource(previousAnalysis) !== "manual") {
-    await autoApplyAssistantDraft(env, barcode, { includeVerified: true });
   }
 
   const product = await getAdminProduct(env.DB, barcode);
@@ -5078,147 +4962,58 @@ async function analyzeIngredientsCore(
   }
 
   try {
-    // Deductions come from the label text matched against curated rules, not
-    // from any model: the same rules also decide which ingredients get a card.
-    const ruleSet = await loadScoringRules(env.DB);
+    // The list decides; a nutrition table (which only foods print) or the
+    // product's own title settles what the list alone leaves open.
+    const detectedType = resolveProductType(analysisText, {
+      title: productTitle,
+      hasNutrition: nutritionGraded,
+    });
 
-    const detectedType = detectProductType(analysisText);
-    const ruleMatches = productRules(matchScoringRules(scoredText, ruleSet), detectedType);
+    const blocked = invalidResultReason("ingredients", detectedType, productTitle ?? "", null, nutritionGraded);
+    if (blocked && detectedType !== "unknown") {
+      return { ok: false, kind: "insufficient", reasons: [blocked] };
+    }
+
+    // A table that was on the label but could not be trusted is said so, next
+    // to the score, instead of silently scoring the list alone.
+    const notices: ScoreNotice[] =
+      !nutritionGraded && panelChoice?.read.tableDetected
+        ? [NUTRITION_NOT_CONSIDERED_NOTICE]
+        : [];
+
+    // Rules, cards, allergens, score and words all come from one place that a
+    // recompute uses too (ingredientPipeline.ts). No language model.
+    const {
+      result,
+      ruleMatches,
+      score,
+      ingredientInsights,
+      executiveSummary,
+      allergenNotice,
+      labelClaims,
+    } = await timedStage(requestId, "build_analysis", () =>
+      interpretIngredients(env.DB, {
+        scoredText,
+        findingsText: filteredModelInputText,
+        labelTexts,
+        productType: detectedType,
+        ocrConfidence,
+        extractionConfidence: gate.confidence,
+        nutrition: nutritionEvidence,
+        alcohol,
+        notices,
+      }),
+    );
 
     console.log("scoring_rules_matched", {
       requestId,
       endpoint: "/api/analysis/run",
-      aliasesLoaded: ruleSet.aliases.length,
       matched: ruleMatches.map((match) => ({
         ingredient: match.rule.normalizedName,
         position: match.position,
         points: match.weightedPoints,
       })),
     });
-
-    // No language model on this path: it cost 10-20 s per scan and a
-    // malformed reply lost the whole analysis, while everything it wrote was
-    // replaced by curated text or ignored by the scoring anyway.
-    const result = await timedStage(requestId, "build_analysis", () =>
-      buildDeterministicAnalysis({
-        ingredientText: separateTraces(filteredModelInputText).ingredients,
-        ruleMatches,
-        productType: detectedType,
-        confidence: ocrConfidence,
-        db: env.DB,
-      }),
-    );
-
-
-    // Fold every "Προσοχή σε [γάλα/σιτάρι/αυγό]" finding into one notice
-    // *before* scoring, so the score sees them as the information they are
-    // and the UI renders one line instead of four identical cards.
-    const allergens = classifyAllergenFindings(
-      result.ingredientFindings,
-      (finding) => finding.ingredientName,
-      result.potentialAllergens,
-    );
-
-    result.ingredientFindings = allergens.findings;
-
-    const { claims: labelClaims, notice: allergenNotice } = labelWarnings(
-      scoredText, labelTexts, detectedType === "cosmetic",
-    );
-    result.potentialAllergens = allergenNotice?.labels ?? [];
-
-    result.attentionItems = withoutAllergenOnlyItems(
-      result.attentionItems,
-    );
-
-    // Guards against the model contradicting its own allergen detection,
-    // e.g. "Χωρίς γλουτένη" as a highlight next to wheat flagged as a
-    // declared allergen from the same ingredient list.
-    result.positives = withoutContradictedFreeFromClaims(
-      result.positives,
-      allergenNotice?.keys ?? [],
-    );
-
-    // After allergen classification (it reads the model's wording) and
-    // before scoring/insights (they copy title/explanation into what the
-    // user sees): nothing the model wrote about an ingredient's name or
-    // nature survives past this line — see groundIngredientFindings.
-    result.ingredientFindings = await groundIngredientFindings(
-      result.ingredientFindings,
-      env.DB,
-    );
-
-    // No caveat to surface here any more: reaching this point already means
-    // the content gate above passed, so there is no "shown despite shaky
-    // evidence" state left to flag — a caller only ever sees a full score
-    // (this path) or the gate's rejection reasons (the early return above),
-    // never both.
-    // A table that was on the label but could not be trusted is said so,
-    // next to the score, instead of silently scoring the list alone — the
-    // way Kaiser pilsner came out at 100. Open Food Facts (or the label)
-    // standing in for it means nutrition *was* taken into account, so no
-    // notice then.
-    const notices: ScoreNotice[] =
-      !nutritionGraded && panelChoice?.read.tableDetected
-        ? [NUTRITION_NOT_CONSIDERED_NOTICE]
-        : [];
-
-    // The ingredient half of the score, on its own: no alcohol (charged once,
-    // below) and no nutrition thresholds (the Nutri-Score is the nutrition
-    // half). When nutrition is graded, the added-sugar and salt rules step
-    // aside for it, exactly as they did for a label panel.
-    const ingredientScore = scoreInterpretation(
-      scoredText,
-      ocrConfidence,
-      result,
-      {
-        extractionConfidence: gate.confidence,
-        lowConfidenceReason: null,
-        ruleMatches,
-        nutritionCoversSugarSalt: nutritionGraded,
-      },
-    );
-
-    // An ingredient list that could not be scored stays unscored: nutrition
-    // from a database must not rescue a photo whose content was not there —
-    // the content gate's "no content, no score" holds after the gate too.
-    const blocked = invalidResultReason("ingredients", detectedType, productTitle ?? "", null, nutritionGraded);
-    if (blocked && detectedType !== "unknown") {
-      return { ok: false, kind: "insufficient", reasons: [blocked] };
-    }
-    const score: WorkerScore =
-      ingredientScore.score === null
-        ? ingredientScore
-        : scoreForProductType(result.productType, {
-            ingredientScore,
-            nutrition: nutritionEvidence,
-            nonNutritiveSweetener: sweetenerFrom(ruleMatches),
-            addedSugar: addedSugarFrom(ruleMatches),
-            ingredientText: scoredText,
-            alcohol,
-            notices,
-          });
-
-    // Explanation-only enrichment layer. It reads `result` (the AI's
-    // findings) and `score` (the Worker's own deductions) but never
-    // computes or overrides a score itself — see ingredientInsights.ts.
-    const ingredientInsights = await buildIngredientInsights(
-      result,
-      score,
-      env.DB,
-      ruleMatches,
-    );
-
-    // The verdict and cautions say what decided the number — the nutrition
-    // drivers, from the measured values — not only what is in the list.
-    // ...and what the pack says it does without ("χωρίς συντηρητικά…") is a
-    // positive, not a caution.
-    const executiveSummary = applyClaims(
-      withScoreExplanation(
-        buildExecutiveSummary(result, score, ingredientInsights),
-        score,
-      ),
-      labelClaims,
-    );
 
     const scanBody = {
       ...result,
@@ -5274,15 +5069,6 @@ async function analyzeIngredientsCore(
         analysisResult: responseBody,
         versionSource,
       }));
-
-      // The written summary and verdict are drafted after the answer is sent;
-      // waiting for a second model call here doubled every scan's latency.
-      // An Open Food Facts result stays model-free: no copy is drafted.
-      if (dataSource !== "off") {
-        await afterResponse(env, requestId, "scan_copy", () =>
-          autoApplyAssistantDraft(env, barcode),
-        );
-      }
     }
 
     return { ok: true, responseBody };
@@ -5443,143 +5229,7 @@ async function analyzeNutritionCore(
   const modelInputText =
     extraction.nutritionText ?? confirmedText;
 
-  const filtered = filterIrrelevantSegments(
-    modelInputText,
-    "nutrition",
-    { productTitle },
-  );
-
-  const filteredModelInputText =
-    filtered.text.trim().length >= 12
-      ? filtered.text
-      : modelInputText;
-
-  if (filtered.removedSegments.length > 0) {
-    console.log("nutrition_noise_filtered", {
-      requestId,
-      removedCount: filtered.removedSegments.length,
-    });
-  }
-
-  const prompt = [
-    "Analyze the confirmed nutrition information below.",
-    "",
-    "Return ONLY this exact JSON structure:",
-    "{",
-    '  "subtype": "human_food",',
-    '  "summary": "short neutral summary in Greek",',
-    '  "positives": ["short Greek phrase"],',
-    '  "attentionItems": ["short Greek phrase"],',
-    '  "nutritionFindings": [',
-    "    {",
-    '      "nutrient": "Ζάχαρη",',
-    '      "normalizedName": "sugar",',
-    '      "amount": "12g ανά 100g",',
-    '      "severity": "attention",',
-    '      "title": "short Greek title",',
-    '      "explanation": "short Greek explanation",',
-    '      "evidenceType": "none",',
-    '      "sourceName": null,',
-    '      "sourceUrl": null,',
-    '      "confidence": 0.5',
-    "    }",
-    "  ],",
-    '  "insufficientDataReasons": [],',
-    '  "confidence": 0.6',
-    "}",
-    "",
-    "Field rules:",
-    "- subtype must be exactly one of: human_food, pet_food, unknown.",
-    "- Infer subtype from the text itself (mentions of dogs/cats/pet food vs ordinary human nutrition facts).",
-    "- severity must be exactly one of: positive, info, attention, high_attention, unknown.",
-    "- evidenceType must be exactly one of: regulatory, scientific, label, none.",
-    "- confidence must be a number between 0 and 1.",
-    "- sourceName and sourceUrl must be null unless you have verified evidence.",
-    '- amount should carry the value and unit exactly as printed (e.g. "12g", "450 kcal ανά 100g"), or null if not given.',
-    "",
-    "Content rules:",
-    "- Only analyze nutrients/values that appear in the provided text.",
-    "- Never invent nutrients that are not in the provided text.",
-    "- Flag high sugar, high saturated fat, high salt/sodium and artificial additives (E-numbers) as attention or high_attention with a clear Greek explanation.",
-    '- The \"sugars\" nutrient value includes naturally occurring sugar (e.g. from fruit, dates, honey, milk), not only added/refined sugar — if the text also declares \"χωρίς ζάχαρη\"/\"no added sugar\", do not contradict it: phrase the finding as high natural sugars, not as if refined sugar was added.',
-    "- Ignore brand names, manufacturer/legal/country-of-origin text, and meaningless short codes or symbols — these are not nutrients.",
-    "- Judge criteria appropriate to the inferred subtype — pet food and human food have different healthy ranges; do not apply human dietary guidance to pet food or vice versa.",
-    '- Being a recognised EU allergen (gluten/cereals, milk, egg, sulphites, nuts, peanuts, sesame, soy, fish, crustaceans, molluscs, celery, mustard, lupin) is NOT by itself a problem: use severity "info" for it, since the app shows the allergen list separately.',
-    "- Do not calculate a score.",
-    "- Do not claim unconditional product safety.",
-    "- Do not provide medical advice.",
-    "- Do not make pregnancy or child-safety conclusions.",
-    "- Do not invent regulatory status, source names or URLs.",
-    '- Use severity "unknown" and evidenceType "none" when evidence is unavailable.',
-    "- Write summary, title and explanation in Greek.",
-    "- Include between 4 and 12 entries in nutritionFindings, covering every value present in the text.",
-    "- Keep title under 40 characters.",
-    "- Keep explanation under 120 characters.",
-    "- Return ONLY the JSON object. No commentary. No Markdown. No code fences.",
-    "",
-    "Confirmed nutrition information:",
-    filteredModelInputText,
-  ].join("\n");
-
   try {
-    const startedAt = Date.now();
-
-    await reserve(env, "workers_ai_text");
-    const modelOutput = await timedStage(requestId, "model_nutrition", () => env.AI.run(textModel, {
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a nutrition analysis assistant. You always return a single valid JSON object and nothing else.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      max_tokens: 2048,
-      temperature: 0.2,
-    }));
-
-
-    const modelText = extractModelText(modelOutput);
-    const cleanedText = modelText ? stripCodeFences(modelText) : null;
-
-    const result =
-      parseNutritionAnalysis(modelOutput) ??
-      (cleanedText ? parseNutritionAnalysis(cleanedText) : null);
-
-    console.log("nutrition_analysis_model_completed", {
-      requestId,
-      model: textModel,
-      durationMs: Date.now() - startedAt,
-      parsed: result !== null,
-      findings: result?.nutritionFindings?.length ?? 0,
-      extractedLength: modelText?.length ?? 0,
-    });
-
-    if (!result) {
-      return { ok: false, kind: "model_failed" };
-    }
-
-    // Identical allergen handling to the ingredients path, so a nutrition
-    // label never penalises or repeats a declared allergen either.
-    const allergens = classifyAllergenFindings(
-      result.nutritionFindings,
-      (finding) => finding.nutrient,
-    );
-
-    result.nutritionFindings = allergens.findings;
-
-    result.attentionItems = withoutAllergenOnlyItems(
-      result.attentionItems,
-    );
-
-    result.positives = withoutContradictedFreeFromClaims(
-      result.positives,
-      allergens.notice?.keys ?? [],
-    );
-
     // Same evidence rules as the ingredients path: the label's table when it
     // can be graded, else Open Food Facts for the barcode, else nothing. The
     // Nutri-Score is the whole score here — there is no ingredient list to
@@ -5600,6 +5250,14 @@ async function analyzeNutritionCore(
 
     const nutritionGraded =
       evaluateNutrition(nutritionEvidence, null).evaluation !== null;
+
+    const result = buildDeterministicNutrition(
+      nutritionEvidence,
+      labelTexts.join(" "),
+      ocrConfidence,
+    );
+
+    const { notice: allergenNotice } = labelWarnings("", labelTexts, false);
 
     const score: WorkerScore = scoreNutritionOnly({
       evidence: nutritionEvidence,
@@ -5627,7 +5285,7 @@ async function analyzeNutritionCore(
       score,
       nutritionInsights,
       executiveSummary,
-      allergenNotice: allergens.notice,
+      allergenNotice,
       contentCategory: "nutrition" as const,
       // The panel text the score was computed from, same as the ingredients
       // path persists. Its absence was why a nutrition row in the PIM had
@@ -5671,12 +5329,6 @@ async function analyzeNutritionCore(
         analysisResult: responseBody,
         versionSource,
       }));
-
-      // The written summary and verdict are drafted after the answer is sent;
-      // waiting for a second model call here doubled every scan's latency.
-      await afterResponse(env, requestId, "scan_copy", () =>
-        autoApplyAssistantDraft(env, barcode),
-      );
     }
 
     return { ok: true, responseBody };

@@ -21,6 +21,8 @@
  *     severity and therefore its deduction.
  */
 
+import { foreignAllergens } from "./labelLanguages";
+
 export type AllergenKey =
   | "gluten"
   | "crustaceans"
@@ -115,6 +117,18 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "emulsifier",
       "lactic",
       "lactobacill",
+      // Plant drinks are not milk.
+      "almond milk",
+      "oat milk",
+      "soy milk",
+      "soya milk",
+      "rice milk",
+      "coconut milk",
+      "γαλα αμυγδαλου",
+      "γαλα βρωμησ",
+      "γαλα σογιασ",
+      "γαλα καρυδασ",
+      "φυτικο γαλα",
     ],
   },
   {
@@ -457,7 +471,14 @@ export function matchAllergenGroup(text: string): AllergenGroup | null {
     }
   }
 
-  return null;
+  const [foreign] = foreignAllergens(text);
+
+  return ALLERGEN_GROUPS.find((group) => group.key === foreign) ?? null;
+}
+
+/** Whether a notice key is one of the 14 food groups, not a fragrance. */
+export function isFoodAllergenKey(key: string): boolean {
+  return ALLERGEN_GROUPS.some((group) => group.key === key);
 }
 
 function statesRealConcern(text: string): boolean {
@@ -622,6 +643,11 @@ export function buildAllergenNotice(
     for (const group of ALLERGEN_GROUPS) {
       if (group.exclusions && matchesAny(text, group.exclusions)) continue;
       if (matchesAny(text, group.patterns)) groups.set(group.key, group.label);
+    }
+
+    const foreign = foreignAllergens(name);
+    for (const group of ALLERGEN_GROUPS) {
+      if (foreign.includes(group.key)) groups.set(group.key, group.label);
     }
   }
 

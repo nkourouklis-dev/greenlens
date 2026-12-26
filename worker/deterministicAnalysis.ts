@@ -185,7 +185,9 @@ export async function buildDeterministicAnalysis(input: {
     .map(({ name, match }) => {
       const reason = match.rule.concerns[0] ?? match.rule.shortDescription;
 
-      return reason ? `${name}: ${reason}` : name;
+      const label = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+      return reason ? `${label}: ${reason}` : label;
     });
 
   const potentialAllergens = names.filter(

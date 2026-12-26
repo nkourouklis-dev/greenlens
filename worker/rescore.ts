@@ -54,6 +54,7 @@ import {
   type FoodWorkerScore,
 } from "./foodScore";
 import { ingredientListFromLabel } from "./ingredientShares";
+import { explainFoodScore } from "./scoreExplanation";
 import {
   parseNutritionEvidence,
   type NutritionEvidence,
@@ -312,7 +313,7 @@ export async function rescoreFoodIngredients(
           ingredientScore,
           nutrition: evidence,
           nonNutritiveSweetener: sweetenerFrom(ruleMatches),
-          addedSugar: addedSugarFrom(ruleMatches),
+          addedSugar: addedSugarFrom(ruleMatches, cleanedText),
           ingredientText: cleanedText,
           alcohol: context.alcohol,
           notices: graded ? [] : context.notices,
@@ -471,6 +472,15 @@ export function syncEnvelopeScoreMentions(
 
   const executiveSummary = envelope.executiveSummary;
 
+  // A sentence this app composed names several numbers (the total and each
+  // half). Swapping them all for the total wrote "Nutri-Score E (0/100)", so
+  // it is composed again instead of edited.
+  const composed =
+    typeof executiveSummary === "object" && executiveSummary !== null &&
+    /\(\d+\/100/.test(String((executiveSummary as Record<string, unknown>).overallVerdict ?? ""))
+      ? explainFoodScore(score as FoodWorkerScore)?.overallVerdict
+      : undefined;
+
   if (
     typeof executiveSummary !== "object" ||
     executiveSummary === null ||
@@ -486,7 +496,7 @@ export function syncEnvelopeScoreMentions(
     summary: syncText(envelope.summary),
     executiveSummary: {
       ...summary,
-      overallVerdict: syncText(summary.overallVerdict),
+      overallVerdict: composed ?? syncText(summary.overallVerdict),
       highlights: syncList(summary.highlights),
       watchOutFor: syncList(summary.watchOutFor),
     },

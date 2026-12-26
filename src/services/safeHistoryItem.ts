@@ -17,7 +17,7 @@ export function safeHistoryItem(item: ScanHistoryItem): ScanHistoryItem {
   if (!reason && !warnings && record.score.band === band) return item;
   return { ...item, analysis: {
     ...record,
-    allergenNotice: reconcileWarnings(warnings, record.allergenNotice),
+    allergenNotice: reconcileWarnings(warnings, record.allergenNotice, record.productType === "cosmetic"),
     score: reason ? {
       score: null, band: "insufficient_data", confidence: 0, lowConfidenceReason: null,
       deductions: [], bonuses: [], insufficientDataReasons: [reason], scoringVersion: record.score.scoringVersion,

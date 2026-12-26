@@ -102,6 +102,6 @@ test("a rule match is always flagged and ranked ahead of plain ingredients", asy
   assert.equal(result.ingredientFindings[0].ingredientName, "φοινικέλαιο");
   assert.equal(result.ingredientFindings[0].severity, "attention");
   assert.deepEqual(result.attentionItems, [
-    "φοινικέλαιο: Υψηλά κορεσμένα λιπαρά",
+    "Φοινικέλαιο: Υψηλά κορεσμένα λιπαρά",
   ]);
 });

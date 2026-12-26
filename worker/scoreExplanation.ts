@@ -113,9 +113,6 @@ export interface ScoreExplanation {
   facts: string[];
 }
 
-/** The positive that goes with a natural-sugars caution. */
-const NO_ADDED_SUGAR = "Χωρίς προστιθέμενη ζάχαρη";
-
 function lowercaseFirst(text: string): string {
   return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
@@ -171,7 +168,6 @@ export function explainFoodScore(
   const facts = evaluation
     ? [
         `Nutri-Score ${evaluation.grade}`,
-        ...(evaluation.addedSugar === false ? [NO_ADDED_SUGAR] : []),
         ...watchOutFor,
         ...(evaluation.uncredited.length > 0
           ? [
@@ -199,13 +195,10 @@ export function withScoreExplanation(
     return summary;
   }
 
-  const noAddedSugar = score.nutritionEvaluation?.addedSugar === false;
-
+  // "No added sugar" is a regulated claim: it is shown when the pack makes it
+  // (labelClaims.ts), never inferred from not finding sugar in the list.
   return {
     ...summary,
-    highlights: noAddedSugar
-      ? Array.from(new Set([NO_ADDED_SUGAR, ...summary.highlights])).slice(0, 4)
-      : summary.highlights,
     overallVerdict: explanation.overallVerdict,
     watchOutFor: Array.from(
       new Set([...explanation.watchOutFor, ...summary.watchOutFor]),

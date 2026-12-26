@@ -1,0 +1,28 @@
+-- Imported packs are often read on their German, French, Italian, Spanish,
+-- Nordic or Balkan side, where the penalty rules matched nothing: the same
+-- product scored higher in a language the rules did not know.
+INSERT OR IGNORE INTO ingredient_aliases (alias, normalized_name) VALUES
+  ('zucker', 'sugar'), ('azúcar', 'sugar'), ('azucar', 'sugar'), ('sucre', 'sugar'),
+  ('zucchero', 'sugar'), ('açúcar', 'sugar'), ('acucar', 'sugar'), ('suiker', 'sugar'),
+  ('sukker', 'sugar'), ('socker', 'sugar'), ('šećer', 'sugar'), ('secer', 'sugar'),
+  ('cukier', 'sugar'), ('zahăr', 'sugar'), ('zahar', 'sugar'), ('захар', 'sugar'),
+  ('glukosesirup', 'glucose syrup'), ('sirop de glucose', 'glucose syrup'),
+  ('sciroppo di glucosio', 'glucose syrup'), ('jarabe de glucosa', 'glucose syrup'),
+  ('xarope de glicose', 'glucose syrup'), ('glucosestroop', 'glucose syrup'),
+  ('glukose-fruktose-sirup', 'glucose-fructose syrup'),
+  ('sirop de glucose-fructose', 'glucose-fructose syrup'),
+  ('sciroppo di glucosio-fruttosio', 'glucose-fructose syrup'),
+  ('jarabe de glucosa-fructosa', 'glucose-fructose syrup'),
+  ('jarabe de glucosa y fructosa', 'glucose-fructose syrup'),
+  ('traubenzucker', 'dextrose'), ('dextrosa', 'dextrose'), ('destrosio', 'dextrose'),
+  ('fruktose', 'fructose'), ('fructosa', 'fructose'), ('fruttosio', 'fructose'),
+  ('palmöl', 'palm oil'), ('palmol', 'palm oil'), ('palmfett', 'palm oil'),
+  ('huile de palme', 'palm oil'), ('olio di palma', 'palm oil'),
+  ('aceite de palma', 'palm oil'), ('óleo de palma', 'palm oil'),
+  ('palmolie', 'palm oil'), ('palmolje', 'palm oil'), ('palmino ulje', 'palm oil'),
+  ('honig', 'honey'), ('miel', 'honey'), ('miele', 'honey'),
+  ('salz', 'sodium chloride'), ('speisesalz', 'sodium chloride'), ('sel', 'sodium chloride'),
+  ('sale', 'sodium chloride'), ('sal', 'sodium chloride'), ('zout', 'sodium chloride'),
+  ('aspartam', 'aspartame'), ('aspartamo', 'aspartame'),
+  ('sucralosa', 'e955'), ('sucralosio', 'e955'), ('acesulfam k', 'e950'), ('acésulfame k', 'e950'),
+  ('acesulfamo k', 'e950'), ('sacarina', 'e954'), ('saccarina', 'e954');

@@ -1,3 +1,4 @@
+import { isReadableList, namesAddedSugar } from "./labelLanguages";
 import { unsupportedMessage } from "./labelSafety";
 /**
  * One score for a food, from whatever evidence exists.
@@ -228,11 +229,25 @@ export function sweetenerFrom(ruleMatches: RuleMatch[]): boolean | null {
     : ruleMatches.some((match) => match.rule.ruleGroup === "artificial_sweetener");
 }
 
-/** Whether the ingredients name an added sugar; null when nothing was checked. */
-export function addedSugarFrom(ruleMatches: RuleMatch[]): boolean | null {
-  return ruleMatches.length === 0
+/**
+ * Whether the ingredients name an added sugar; null when that cannot be told:
+ * nothing was checked, or the list is in a language the rules do not read.
+ */
+export function addedSugarFrom(
+  ruleMatches: RuleMatch[],
+  ingredientText = "",
+): boolean | null {
+  if (
+    ruleMatches.some((match) => match.rule.ruleGroup === "added_sugar") ||
+    namesAddedSugar(ingredientText)
+  ) {
+    return true;
+  }
+
+  return ruleMatches.length === 0 ||
+    (ingredientText !== "" && !isReadableList(ingredientText))
     ? null
-    : ruleMatches.some((match) => match.rule.ruleGroup === "added_sugar");
+    : false;
 }
 
 /** Evaluates the nutrition half; null when there is nothing gradable. */

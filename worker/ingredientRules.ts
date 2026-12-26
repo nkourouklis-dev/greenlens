@@ -480,9 +480,22 @@ export function matchScoringRules(
   );
 }
 
-// Dietary intake adjustments have no meaning for topical products.
+// What a rule is about: eating it, or putting it on the skin.
+const DIETARY_GROUPS = new Set(["salt", "added_sugar", "artificial_sweetener", "polyol"]);
+const DIETARY_RULES = new Set(["caffeine", "palm oil", "monosodium glutamate", "e338", "e450", "e150d"]);
+
+/**
+ * The rules that make sense for the product. Sorbitol's laxative effect says
+ * nothing about a shower gel, and "Συχνή αιτία ερεθισμού του δέρματος" says
+ * nothing about the flavouring of a biscuit.
+ */
 export function productRules(matches: RuleMatch[], type: string): RuleMatch[] {
-  return type === "cosmetic"
-    ? matches.filter(({ rule }) => !["salt", "added_sugar"].includes(rule.ruleGroup ?? ""))
+  if (type === "cosmetic") {
+    return matches.filter(({ rule }) =>
+      !DIETARY_GROUPS.has(rule.ruleGroup ?? "") && !DIETARY_RULES.has(rule.normalizedName));
+  }
+
+  return type === "food"
+    ? matches.filter(({ rule }) => rule.ruleGroup !== "fragrance_allergen" && rule.normalizedName !== "butylphenyl methylpropional")
     : matches;
 }

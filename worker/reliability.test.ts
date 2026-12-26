@@ -132,3 +132,29 @@ test("a catalogue lookup filters stored OCR, protects photos and distinguishes e
   sql.exec("DROP TABLE products");
   assert.equal((await call(path)).status, 503);
 });
+
+test("an admin recompute repairs type, allergens and wording without a model", async t => {
+  const { sql, call } = fixture();
+  t.after(() => sql.close());
+  const stored = {
+    contentCategory: "ingredients", productType: "unknown", copySource: "auto",
+    sourceText: "Hvetemel, smør 32% (melk), sukker, salt.",
+    executiveSummary: { overallVerdict: "Βαθμολογείται με 100 λόγω εξαιρετικής ποιότητας", highlights: ["Υποστηρίζει τη νοητική επίδοση"], watchOutFor: [] },
+    score: { score: 100 },
+  };
+  sql.prepare("INSERT INTO products(barcode,product_name,category,analysis_result,status) VALUES (?, 'Shortbread', 'ingredients', ?, 'verified')")
+    .run(barcode, JSON.stringify(stored));
+  sql.prepare("INSERT INTO openfoodfacts_cache VALUES (?, 99, '{}', 0, 0)").run("0");
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  t.after(() => { globalThis.fetch = original; });
+  assert.equal((await call("admin/products/" + barcode + "/rescore", {}, true)).status, 200);
+  const { result, reviewed } = await (await call("product/cache/" + barcode + "?refresh=1")).json();
+  assert.equal(result.productType, "food");
+  assert.deepEqual(result.allergenNotice.keys, ["gluten", "milk"]);
+  assert.ok(result.score.score <= 65);
+  assert.ok(!JSON.stringify(result.executiveSummary).includes("νοητική"));
+  assert.match(result.executiveSummary.overallVerdict, new RegExp(`${result.score.score}/100`));
+  assert.equal(reviewed, false);
+  assert.equal(sql.prepare("SELECT status FROM products WHERE barcode = ?").get(barcode)?.status, "verified");
+});

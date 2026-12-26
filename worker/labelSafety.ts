@@ -1,9 +1,10 @@
-import { buildAllergenNotice, matchFragranceAllergen, type AllergenNotice } from "./allergens";
+import { buildAllergenNotice, isFoodAllergenKey, matchFragranceAllergen, type AllergenNotice } from "./allergens";
 import { detectLabelClaims } from "./labelClaims";
 
 // Keep precautionary statements separate before splitting the list into names.
 // JS word boundaries do not work for Greek letters.
-const traceMarker = /(?:μπορε[ίι]|ενδ[έε]χεται|πιθαν[όο]ν)\s+να\s+περι[έε]χει|(?:περι[έε]χει\s+)?[ίι]χνη|\bmay\s+(?:also\s+)?contain\b|\btraces?\s+(?:of|de)\b|\bpeut\s+contenir\b/iu;
+// "Made in a place that also handles nuts" says the same thing in other words.
+const traceMarker = /(?:μπορε[ίι]|ενδ[έε]χεται|πιθαν[όο]ν)\s+να\s+περι[έε]χ(?:ει|ονται|εται)|(?:περι[έε]χει\s+)?[ίι]χνη|(?:παρ[άα]γεται|παρασκευ[άα]ζεται|συσκευ[άα]ζεται)\s+σε\s+(?:χ[ώω]ρο|εγκατ[άα]σταση|εγκαταστ[άα]σεις|εργοστ[άα]σιο|μον[άα]δα)|\bmay\s+(?:also\s+)?contain\b|\btraces?\s+(?:of|de)\b|\b(?:made|produced|packed|manufactured)\s+(?:in|on)\s+(?:a|an|equipment)\b|\bpeut\s+contenir\b|\bpu[òo]\s+contenere\b|\bpuede\s+contener\b|\bpode\s+conter\b|\bpoate\s+con[țt]ine\b|\bmo[žz]e\s+(?:da\s+)?sadr[žz]\p{L}*|може\s+да\s+съдържа|\bkann\b(?=[^.]{0,120}\benthalten\b)|\bkan\b(?=[^.]{0,120}\b(?:bevatten|inneholde|indeholde|inneh[åa]lla)\b)/iu;
 
 export function separateTraces(text: string) {
   const traces: string[] = [];
@@ -23,10 +24,11 @@ export function separateTraces(text: string) {
 function cerealLabels(text: string) {
   const folded = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const grains: [RegExp, string][] = [
-    [/(?:σιτου|σιταρ|σταρι|\bwheat\b|\btriticum\b|\bdurum\b)/u, "σιτάρι"],
-    [/(?:βρωμη|\boats?\b)/u, "βρώμη"],
-    [/(?:κριθαρ|\bbarley\b)/u, "κριθάρι"],
-    [/(?:σικαλ|\brye\b)/u, "σίκαλη"],
+    [/(?:σιτου|σιταρ|σταρι|σιμιγδαλι|πλιγουρι|\bwheat\b|\btriticum\b|\bdurum\b|\bweizen|\bble\b|\bfroment\b|\btrigo\b|\bgrano\b)/u, "σιτάρι"],
+    [/(?:βρωμη|\boats?\b|\bhafer|\bavoine\b|\bavena\b)/u, "βρώμη"],
+    [/(?:κριθαρ|\bbarley\b|\bgerste|\borge\b|\borzo\b|\bcebada\b)/u, "κριθάρι"],
+    [/(?:σικαλ|\brye\b|\broggen|\bseigle\b|\bsegale\b|\bcenteno\b)/u, "σίκαλη"],
+    [/(?:ντινκελ|ολυρα|\bspelt\b|\bdinkel)/u, "ντίνκελ"],
   ];
   return grains.filter(([pattern]) => pattern.test(folded)).map(([,label]) => label);
 }
@@ -39,7 +41,9 @@ export function labelWarnings(ingredientText: string, labelTexts: string[], cosm
   const claims = detectLabelClaims([ingredientText, ...labelTexts]);
   // A claim on the front is not itself an ingredient.
   const list = separateTraces(ingredientText).ingredients
-    .replace(/χωρ[ίι]ς\s+(?:γλουτ[έε]νη|λακτ[όο]ζη)|(?:gluten|lactose)[- ]?free|(?:free (?:of|from)|without) (?:gluten|lactose)/giu, "");
+    .replace(/χωρ[ίι]ς\s+(?:γλουτ[έε]νη|λακτ[όο]ζη)|(?:gluten|lactose)[- ]?free|(?:free (?:of|from)|without) (?:gluten|lactose)/giu, "")
+    // "Brew with no milk, sans lait": a serving tip, not an ingredient.
+    .replace(/(?<!\p{L})(?:χωρ[ίι]ς|no|without|sans|senza|zonder|ohne)\s+\p{L}+/giu, " ");
   const declarations = cosmetic ? [] : labelTexts.flatMap(text =>
     [...separateTraces(text).ingredients.matchAll(/(?:^|[\s.;])(?:περι[έε]χει|αλλεργιογ[όο]να|contains|allergens)\s*:?\s+([^.!?\n]+)/giu)]
       .flatMap(match => names(match[1])));
@@ -63,8 +67,16 @@ export function labelWarnings(ingredientText: string, labelTexts: string[], cosm
 
 // A cleaned legacy list can be shorter than the original. Retain separately
 // declared groups unless the label specifically places them in a trace clause.
-export function reconcileWarnings(current: AllergenNotice | null, previous: AllergenNotice | null | undefined) {
+// A cosmetic's older notice could name food groups ("milk" in a shampoo): they
+// mean nothing there and are left out.
+export function reconcileWarnings(current: AllergenNotice | null, previous: AllergenNotice | null | undefined, cosmetic = false) {
   if (!previous || !Array.isArray(previous.labels) || !Array.isArray(previous.keys)) return current;
+  if (cosmetic) {
+    const { keys, labels } = previous;
+    const kept = keys.flatMap((key, i) => isFoodAllergenKey(key) || typeof labels[i] !== "string" ? [] : [i]);
+    if (kept.length === 0) return current;
+    previous = { ...previous, traceLabels: [], keys: kept.map(i => keys[i]), labels: kept.map(i => labels[i]) };
+  }
   if (!current) return previous;
   const keys = [...current.keys];
   const labels = [...current.labels];
@@ -84,7 +96,7 @@ export const chemicalMessage = "Η χημική ανάλυση δεν βαθμο
 
 export function outsideScope(text: string): boolean {
   const folded = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  return /(?:μασωμεν\p{L}*\s+δισκι|δισκια\s+\d|φαρμακευτικο προιον|συμπληρωμα διατροφησ?|απορρυπαντικ|πανακια καθαρισμου|καθαριστικο (?:γενικησ?|επιφανει|πολλαπλων)|εντομοαπωθητικ|βιοκτονο|\b(?:detergent|dishwashing|insect repellent|laundry|cleaning wipes|chewable tablets?|medicinal product|dietary supplement|food supplement)\b)/u.test(folded);
+  return /(?:μασωμεν\p{L}*\s+δισκι|δισκια\s+\d|φαρμακευτικο προιον|συμπληρωμα διατροφησ?|απορρυπαντικ|(?:επιφανειοδραστικ|τασιενεργ)\p{L}*|απολυμαντικ\p{L}* παραγοντ|αναπνεετε (?:το )?(?:αερολυμα|σπρει)|απο στοματος χρηση|πανακια καθαρισμου|καθαριστικο (?:γενικησ?|επιφανει|πολλαπλων)|εντομοαπωθητικ|βιοκτονο|δεν εχει θεσπισθει σηπ|\b(?:detergent|anionic surfactants?|poison cent(?:er|re)|live bacterial strains?|multi[- ]strain|dishwashing|insect repellent|laundry|cleaning wipes|chewable tablets?|medicinal product|dietary supplement|food supplement)\b)/u.test(folded);
 }
 
 export function invalidResultReason(category: string, type: string, title: string, value: number | null, nutrition: boolean) {
