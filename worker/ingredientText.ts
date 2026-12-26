@@ -937,6 +937,9 @@ const TRAILING_STATEMENT_PREFIXES = [
   "traces of",
   "contains traces",
   "για να παραχθουν",
+  "παραγεται ",
+  "παρασκευαζεται ",
+  "προελευση γαλακτος",
   "made with",
   "prepared with",
   "φυλασσεται",
@@ -998,7 +1001,10 @@ export function cleanIngredientText(text: string): string {
     .replace(LEADING_INGREDIENT_HEADING, "")
     .trim();
 
-  const sentences = joined.split(/(?<=[.;])\s+/);
+  // The maker's line can follow without a full stop before it.
+  const sentences = joined
+    .replace(/(?<=\p{Ll})\s+(?=(?:Παρ[άα]γεται|Παρασκευ[άα]ζεται)\s)/gu, ". ")
+    .split(/(?<=[.;])\s+/);
 
   const cutAt = sentences.findIndex(
     (sentence, index) =>

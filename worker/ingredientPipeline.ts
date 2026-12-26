@@ -35,6 +35,7 @@ import {
   productRules,
   type RuleMatch,
 } from "./ingredientRules";
+import { cleanIngredientText } from "./ingredientText";
 import { applyClaims, type LabelClaims } from "./labelClaims";
 import { labelWarnings, separateTraces } from "./labelSafety";
 import type { NutritionEvidence } from "./nutritionFacts";
@@ -77,7 +78,7 @@ export async function interpretIngredients(
   );
 
   const result = await buildDeterministicAnalysis({
-    ingredientText: separateTraces(input.findingsText).ingredients,
+    ingredientText: separateTraces(cleanIngredientText(input.findingsText)).ingredients,
     ruleMatches,
     productType: input.productType,
     confidence: input.ocrConfidence,

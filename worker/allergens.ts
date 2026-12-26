@@ -70,6 +70,9 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "σικαλ",
       "βρωμη",
       "βυνη",
+      "κριθη",
+      "καμουτ",
+      "σειταν",
       "gluten",
       "wheat",
       "barley",
@@ -100,6 +103,19 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "λακτοζ",
       "τυρι",
       "γιαουρτ",
+      // Not the bare word: "ανά φέτα" in a nutrition table is a slice.
+      "φετα π",
+      "φετα τυρ",
+      "φετα ελλην",
+      "μυζηθρ",
+      "ανθοτυρ",
+      "μοτσαρελ",
+      "παρμεζαν",
+      "γραβιερ",
+      "κασερι",
+      "ρικοτα",
+      "μασκαρπον",
+      "κεφιρ",
       "καζειν",
       "καζεϊν",
       "milk",
@@ -112,6 +128,10 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
     ],
     // Emulsifiers and lactic acid share the γάλα/lact- stem without being milk.
     exclusions: [
+      // A slice, not the cheese.
+      "φετα πορτοκαλ",
+      "φετα πεπον",
+      "φετα πιτ",
       "γαλακτωματοποι",
       "γαλακτικ",
       "emulsifier",
@@ -134,7 +154,7 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     key: "eggs",
     label: "Αυγό",
-    patterns: ["αυγ", "egg", "ovalbumin", "albumen"],
+    patterns: ["αυγ", "αβγ", "ωα", "ωοσκον", "ωολευκ", "μαγιονεζ", "egg", "ovalbumin", "albumen"],
   },
   {
     key: "sulphites",
@@ -142,6 +162,8 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
     patterns: [
       "θειωδ",
       "μεταδιθειωδ",
+      "μεταθειωδ",
+      "so2",
       "διοξειδιο του θειου",
       "sulphite",
       "sulfite",
@@ -169,8 +191,16 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "καρυδα",
       "καρυδο",
       "κασιου",
+      "ανακαρδι",
       "πεκαν",
       "μακανταμ",
+      // The wording of Regulation 1169/2011, in the cases a label uses.
+      "καρποι με κελυφ",
+      "καρπους με κελυφ",
+      "καρπων με κελυφ",
+      "καρπος με κελυφ",
+      "κελυφωτ",
+      "ακροδρυ",
       "ξηροι καρποι",
       "ξηρους καρπους",
       "ξηρων καρπων",
@@ -201,12 +231,12 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     key: "sesame",
     label: "Σουσάμι",
-    patterns: ["σουσαμ", "ταχιν", "sesame", "tahini", "sesamum"],
+    patterns: ["σουσαμ", "σησαμ", "ταχιν", "sesame", "tahini", "sesamum"],
   },
   {
     key: "soybeans",
     label: "Σόγια",
-    patterns: ["σογια", "τοφου", "soy", "soja", "tofu", "edamame"],
+    patterns: ["σογια", "σογιελ", "τοφου", "soy", "soja", "tofu", "edamame"],
   },
   {
     key: "celery",
@@ -216,7 +246,7 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
   {
     key: "mustard",
     label: "Μουστάρδα",
-    patterns: ["μουσταρδ", "mustard", "sinapis"],
+    patterns: ["μουσταρδ", "σιναπ", "mustard", "sinapis"],
   },
   {
     key: "lupin",
@@ -232,6 +262,14 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "τονο",
       "σολομ",
       "γαυρ",
+      "αντσουγ",
+      "αντζουγ",
+      "σαρδελ",
+      "σκουμπρ",
+      "ρεγγα",
+      "λαυρακ",
+      "τσιπουρ",
+      "πεστροφ",
       "μπακαλιαρ",
       "fish",
       "tuna",
@@ -247,6 +285,9 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "καβουρ",
       "αστακ",
       "καρκινοειδ",
+      "καραβιδ",
+      "μαλακοστρακ",
+      "οστρακοδερμ",
       "shrimp",
       "prawn",
       "crab",
@@ -262,6 +303,7 @@ const ALLERGEN_GROUPS: AllergenGroup[] = [
       "καλαμαρ",
       "χταποδ",
       "στρειδ",
+      "σουπι",
       "σαλιγκαρ",
       "μαλακι",
       "mollusc",
@@ -450,7 +492,11 @@ function containsAtWordStart(haystack: string, needle: string): boolean {
 }
 
 function matchesAny(haystack: string, needles: string[]): boolean {
-  return needles.some((needle) => containsAtWordStart(haystack, needle));
+  // The haystack has every "ς" folded to "σ"; a needle written with one
+  // ("ξηρους καρπους") would otherwise never match anything.
+  return needles.some((needle) =>
+    containsAtWordStart(haystack, needle.replace(/ς/g, "σ")),
+  );
 }
 
 /**

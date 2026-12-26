@@ -49,7 +49,9 @@ export function splitIngredientNames(text: string): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
 
-  for (const part of prepared.split(/[,;·•]/)) {
+  for (const piece of prepared.split(/[,;·•]/)) {
+    // "Γάλα: 72%" has lost its amount by now: the name is before the colon.
+    const part = piece.replace(/[:\s]+$/, "");
     const afterColon = part.includes(":")
       ? part.slice(part.lastIndexOf(":") + 1)
       : part;
@@ -84,6 +86,10 @@ function summaryFor(
 ): string {
   if (flagged === 0) {
     return `Η λίστα περιέχει ${total} συστατικά και κανένα δεν χρειάζεται ιδιαίτερη προσοχή.`;
+  }
+
+  if (flagged === 1) {
+    return `Η λίστα περιέχει ${total} συστατικά και 1 από αυτά χρειάζεται προσοχή.`;
   }
 
   return `Η λίστα περιέχει ${total} συστατικά και ${flagged} από αυτά χρειάζονται προσοχή.`;

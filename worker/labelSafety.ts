@@ -6,6 +6,10 @@ import { detectLabelClaims } from "./labelClaims";
 // "Made in a place that also handles nuts" says the same thing in other words.
 const traceMarker = /(?:μπορε[ίι]|ενδ[έε]χεται|πιθαν[όο]ν)\s+να\s+περι[έε]χ(?:ει|ονται|εται)|(?:περι[έε]χει\s+)?[ίι]χνη|(?:παρ[άα]γεται|παρασκευ[άα]ζεται|συσκευ[άα]ζεται)\s+σε\s+(?:χ[ώω]ρο|εγκατ[άα]σταση|εγκαταστ[άα]σεις|εργοστ[άα]σιο|μον[άα]δα)|\bmay\s+(?:also\s+)?contain\b|\btraces?\s+(?:of|de)\b|\b(?:made|produced|packed|manufactured)\s+(?:in|on)\s+(?:a|an|equipment)\b|\bpeut\s+contenir\b|\bpu[òo]\s+contenere\b|\bpuede\s+contener\b|\bpode\s+conter\b|\bpoate\s+con[țt]ine\b|\bmo[žz]e\s+(?:da\s+)?sadr[žz]\p{L}*|може\s+да\s+съдържа|\bkann\b(?=[^.]{0,120}\benthalten\b)|\bkan\b(?=[^.]{0,120}\b(?:bevatten|inneholde|indeholde|inneh[åa]lla)\b)/iu;
 
+// Where a warning without a full stop ends: the next line opens another
+// statement of the label ("Από 100% ελληνικό γάλα", "Παράγεται στην Ελλάδα").
+const statementEnd = /[.!?]|\n\s*(?:ingredients|συστατικ[άα]|nutrition|διατροφ|(?:απ[όο]|με)\s+\d+\s*%|παρ[άα]γεται|παρασκευ[άα]ζεται|συσκευ[άα]ζεται|προ[έε]λευση|διατηρε[ίι]ται|φυλ[άα]σσεται|καθαρ[όο]\s+β[άα]ρος|μ[ίι]α\s+μερ[ίι]δα|χωρ[ίι]ς\s|produced|storage|store\s|net\s+w)/iu;
+
 export function separateTraces(text: string) {
   const traces: string[] = [];
   let ingredients = "";
@@ -13,7 +17,7 @@ export function separateTraces(text: string) {
   for (let match; (match = traceMarker.exec(rest));) {
     ingredients += rest.slice(0, match.index) + " ";
     rest = rest.slice(match.index + match[0].length);
-    const end = rest.search(/[.!?]|\n\s*(?:ingredients|συστατικ[άα]|nutrition|διατροφ)/iu);
+    const end = rest.search(statementEnd);
     traces.push(end < 0 ? rest : rest.slice(0, end));
     rest = end < 0 ? "" : rest.slice(end);
   }
@@ -33,8 +37,11 @@ function cerealLabels(text: string) {
   return grains.filter(([pattern]) => pattern.test(folded)).map(([,label]) => label);
 }
 
+// Read line by line and also with the lines joined: a name can wrap
+// ("καρπούς με / κέλυφος"), and a list can use lines instead of commas.
 function names(text: string) {
-  return text.split(/[,;·•.()[\]\n/]|\s+(?:και|and|or|ή)\s+/iu);
+  const separators = /[,;·•.()[\]\n/]|\s+(?:και|and|or|ή)\s+/iu;
+  return [...text.split(separators), ...(text.includes("\n") ? text.replace(/\s+/g, " ").split(separators) : [])];
 }
 
 export function labelWarnings(ingredientText: string, labelTexts: string[], cosmetic: boolean) {
