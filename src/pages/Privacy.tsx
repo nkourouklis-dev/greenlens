@@ -88,7 +88,7 @@ export default function Privacy() {
             </a>
             .
           </p>
-          <p>Υπεύθυνος: Stoa Ops, stoaops.com.</p>
+          <p>Υπεύθυνος: StoaOps, stoaops.com.</p>
         </InfoSection>
 
         <p className="px-1 text-xs text-ink-faint">
