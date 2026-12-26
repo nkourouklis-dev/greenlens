@@ -69,16 +69,13 @@ export default function IngredientCard(props: {
               className={`mt-1 h-2 w-2 shrink-0 rounded-full ${ratingDotClass[insight.rating]}`}
             />
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              {insight.name}
+              {insight.name.charAt(0).toLocaleUpperCase("el") + insight.name.slice(1)}
             </span>
           </h3>
 
-          <p className="mt-1 pl-4 text-xs text-slate-500">
-            {categoryLabels[insight.category]}
-            {insight.aliases.length > 0 && (
-              <span> · {insight.aliases.join(", ")}</span>
-            )}
-          </p>
+          {insight.category !== "other" && (
+            <p className="mt-1 pl-4 text-xs text-slate-500">{categoryLabels[insight.category]}</p>
+          )}
         </div>
 
         <div className="flex shrink-0 items-start gap-2">
