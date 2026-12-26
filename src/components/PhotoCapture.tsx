@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera as CameraIcon, Image as ImageIcon, Loader2, RotateCcw } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigationType } from "react-router-dom";
 import CameraScreen from "./CameraScreen";
 import {
   estimateSharpness,
@@ -74,6 +74,9 @@ const LIVE_FAR_VARIANCE_THRESHOLD = 4;
 const LIVE_FRAMING_SAMPLE_INTERVAL_MS = 400;
 const LIVE_FRAMING_SAMPLE_SIZE = 96;
 
+// Long enough to read which photo is wanted before the camera covers it.
+const AUTO_OPEN_DELAY_MS = 700;
+
 const errorBox =
   "rounded-xl border border-red-400/40 bg-red-950/40 p-2.5 text-xs text-red-100";
 
@@ -120,6 +123,10 @@ export default function PhotoCapture({
   const [isBlurry, setIsBlurry] = useState(false);
   const [captureError, setCaptureError] = useState(false);
   const [phoneError, setPhoneError] = useState("");
+  const phoneCameraOpenRef = useRef(false);
+  const autoOpenRef = useRef<number | undefined>(undefined);
+  // Going back to this step is not asking for another photo.
+  const cameBack = useNavigationType() === "POP";
   const [seemsTooFar, setSeemsTooFar] = useState(false);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -229,7 +236,9 @@ export default function PhotoCapture({
   // itself. The gallery stays the file input: the system picker behind it
   // hands over one photo without asking for access to the library.
   async function openPhoneCamera() {
-    if (isCapturing) return;
+    window.clearTimeout(autoOpenRef.current);
+    if (phoneCameraOpenRef.current) return;
+    phoneCameraOpenRef.current = true;
     setIsCapturing(true);
     setPhoneError("");
     try {
@@ -239,8 +248,23 @@ export default function PhotoCapture({
     } catch (caught) {
       setPhoneError(caught instanceof Error ? caught.message : "Δοκίμασε ξανά.");
     } finally {
+      phoneCameraOpenRef.current = false;
       setIsCapturing(false);
     }
+  }
+
+  // In the apps the camera opens by itself, once per step. Closing it leaves
+  // the page with its choices: camera again, gallery, skip.
+  useEffect(() => {
+    if (!isApp || !consented || cameBack) return;
+    autoOpenRef.current = window.setTimeout(() => void openPhoneCamera(), AUTO_OPEN_DELAY_MS);
+    return () => window.clearTimeout(autoOpenRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consented]);
+
+  function openGallery() {
+    window.clearTimeout(autoOpenRef.current);
+    filePicker.open();
   }
 
   function retake() {
@@ -372,7 +396,7 @@ export default function PhotoCapture({
               <RotateCcw size={16} />
               Νέα λήψη
             </button>
-            <button type="button" onClick={filePicker.open} disabled={isSaving} className={secondaryButton}>
+            <button type="button" onClick={openGallery} disabled={isSaving} className={secondaryButton}>
               <ImageIcon size={16} />
               Από συλλογή
             </button>
@@ -419,7 +443,7 @@ export default function PhotoCapture({
                 Άνοιγμα κάμερας
               </button>
               <div className="flex">
-                <button type="button" onClick={filePicker.open} disabled={isCapturing} className={secondaryButton}>
+                <button type="button" onClick={openGallery} disabled={isCapturing} className={secondaryButton}>
                   <ImageIcon size={16} />
                   Από συλλογή
                 </button>
@@ -429,7 +453,7 @@ export default function PhotoCapture({
             <div className="flex items-center justify-between px-2">
               <button
                 type="button"
-                onClick={filePicker.open}
+                onClick={openGallery}
                 aria-label="Επιλογή από αρχείο ή συλλογή"
                 className="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface text-ink transition active:scale-95"
               >
@@ -455,7 +479,7 @@ export default function PhotoCapture({
                is the primary action. */
             <button
               type="button"
-              onClick={filePicker.open}
+              onClick={openGallery}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent"
             >
               <ImageIcon size={20} />
