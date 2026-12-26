@@ -8,14 +8,13 @@ import { findProductByBarcode } from "../data/productRepository";
 import {
   findByBarcode,
   saveHistoryItem,
+  updateHistoryItem,
 } from "../services/historyService";
 import { checkCachedProduct } from "../services/analysisClient";
-import { refreshFromCatalogue } from "../services/catalogueRefresh";
 import { buildAnalysisRecord } from "../services/analysisRecord";
 import ManualBarcodeInput from "../components/ManualBarcodeInput";
 import CameraScreen from "../components/CameraScreen";
-import FlowHeader from "../components/FlowHeader";
-import { Keyboard, ScanLine } from "lucide-react";
+import { Keyboard, Loader2, ScanLine } from "lucide-react";
 import type { ScanHistoryItem } from "../types";
 import { useCameraViewport } from "../contexts/CameraContext";
 
@@ -76,35 +75,13 @@ export default function Scan() {
   // "camera off" reads as a choice, not as a camera still starting up.
   const [isPaused, setIsPaused] = useState(false);
 
-  const [existingItem, setExistingItem] =
-    useState<ScanHistoryItem | null>(null);
+  // The catalogue is being asked about a barcode. The ref is what stops a
+  // second lookup (state is a render late); two would save the scan twice.
+  const [isLooking, setIsLooking] = useState(false);
+  const lookingRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const navigate = useNavigate();
-
-  // A barcode already saved on this phone is shown from the saved copy, which
-  // may predate the catalogue's current score; check, and show the current one.
-  const existingId = existingItem?.id;
-
-  useEffect(() => {
-    if (!existingItem) {
-      return;
-    }
-
-    let cancelled = false;
-
-    void refreshFromCatalogue(existingItem).then((updated) => {
-      if (updated && !cancelled) {
-        setExistingItem(updated);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-    // Keyed on the item's identity: a refresh replaces the item and must not
-    // trigger another one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [existingId]);
 
   const error = cameraError || decodeError;
 
@@ -126,7 +103,6 @@ export default function Scan() {
 
     setDecodeError("");
     setBarcode("");
-    setExistingItem(null);
     setIsScanning(true);
 
     try {
@@ -167,6 +143,8 @@ export default function Scan() {
 
             setBarcode(scannedBarcode);
             detectedRef.current = true;
+            // A short buzz where the browser supports it (Android).
+            navigator.vibrate?.(60);
 
             stopDecoding();
             handleBarcode(scannedBarcode);
@@ -233,12 +211,41 @@ export default function Scan() {
     const previousScan =
       findByBarcode(cleanBarcode);
 
+    // Scanned before on this phone: straight to its result, which checks the
+    // catalogue for a newer one by itself (Product.tsx).
     if (previousScan) {
-      setExistingItem(previousScan);
+      updateHistoryItem(previousScan.id, {
+        scannedAt: new Date().toISOString(),
+      });
+      navigate(`/product/${previousScan.id}`);
       return;
     }
 
-    continueWithBarcode(cleanBarcode);
+    // Offline, "not found" would be a guess: it would send the person to
+    // photograph a product the catalogue may well know.
+    if (navigator.onLine === false) {
+      setDecodeError(
+        "Δεν υπάρχει σύνδεση στο internet. Συνδέσου και πάτα ξανά «Συνέχεια».",
+      );
+      return;
+    }
+
+    void lookUp(cleanBarcode);
+  }
+
+  async function lookUp(value: string) {
+    if (lookingRef.current) return;
+
+    lookingRef.current = true;
+    setIsLooking(true);
+    setDecodeError("");
+
+    try {
+      await continueWithBarcode(value);
+    } finally {
+      lookingRef.current = false;
+      if (mountedRef.current) setIsLooking(false);
+    }
   }
 
   async function continueWithBarcode(value: string) {
@@ -278,6 +285,11 @@ export default function Scan() {
     // normal "photograph the ingredients" flow below, unchanged.
     const cached =
       await checkCachedProduct(cleanBarcode);
+
+    // The person went back while it was being looked up.
+    if (!mountedRef.current) {
+      return;
+    }
 
     if (
       cached &&
@@ -341,136 +353,29 @@ export default function Scan() {
   // re-parented into this page's viewport a render after mount, and a
   // decoder bound to the old (detached) node would look at a dead frame.
   useEffect(() => {
+    // "Type it" was pressed while the camera was still opening: it must not
+    // come on behind the keyboard and wipe what the person was told.
+    if (isCameraActive && isPaused) {
+      stopCamera();
+      return;
+    }
+
     if (isCameraActive && videoElement) {
       stopDecoding();
       startDecoding();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isCameraActive, videoElement]);
+  }, [isCameraActive, videoElement, isPaused]);
 
   useEffect(() => {
-    return stopDecoding;
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      stopDecoding();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  if (existingItem) {
-    const scanDate = new Date(
-      existingItem.scannedAt,
-    ).toLocaleString("el-GR");
-
-    const scoreValue =
-      existingItem.analysis?.score.score ?? null;
-
-    return (
-      <main className="min-h-screen bg-canvas px-4 pb-28 text-ink">
-        <FlowHeader
-          eyebrow="Υπάρχουσα καταχώρηση"
-          title="Το προϊόν υπάρχει ήδη"
-        />
-
-        <section className="mx-auto max-w-md">
-          <div className="rounded-3xl border border-line-subtle bg-surface p-4 shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-accent-strong">
-                  Σαρώθηκε ξανά
-                </p>
-
-                <p className="mt-1 truncate text-lg font-bold">
-                  {existingItem.productName ||
-                    "Νέο προϊόν"}
-                </p>
-              </div>
-
-              {scoreValue !== null && (
-                <div className="shrink-0 rounded-2xl bg-emerald-500/15 px-3 py-2 text-center">
-                  <p className="text-[10px] uppercase tracking-wide text-accent-strong">
-                    Score
-                  </p>
-
-                  <p className="text-lg font-bold text-ink">
-                    {scoreValue}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-3 border-t border-line/70 pt-3">
-              <p className="break-all font-mono text-sm text-ink-muted">
-                {existingItem.barcode}
-              </p>
-
-              <p className="mt-1 text-xs text-ink-faintest">
-                {scanDate}
-              </p>
-            </div>
-
-            {existingItem.analysis &&
-              scoreValue === null && (
-                <p className="mt-3 rounded-xl bg-surface/60 p-3 text-sm leading-5 text-ink-muted">
-                  Η προηγούμενη ανάλυση δεν είχε
-                  επαρκή στοιχεία.
-                </p>
-              )}
-
-            {!existingItem.analysis && (
-              <p className="mt-3 rounded-xl bg-surface/60 p-3 text-sm leading-5 text-ink-muted">
-                Δεν έχει γίνει ακόμη ανάλυση.
-              </p>
-            )}
-          </div>
-
-          <div className="mt-4 space-y-3">
-            <button
-              type="button"
-              onClick={() =>
-                navigate(
-                  `/product/${existingItem.id}`,
-                )
-              }
-              className="h-14 w-full rounded-full bg-accent px-5 text-base font-bold text-on-accent shadow-lg shadow-emerald-500/25 transition active:scale-[0.98]"
-            >
-              Προβολή καταχώρησης
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const value =
-                  existingItem.barcode;
-
-                setExistingItem(null);
-                // An explicit re-registration: skip the catalogue shortcut in
-                // continueWithBarcode, which would just copy the existing
-                // entry again and never reach the photo flow.
-                navigate(
-                  `/add-product?barcode=${encodeURIComponent(
-                    value,
-                  )}&manual=1`,
-                );
-              }}
-              className="h-12 w-full rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink-muted transition active:scale-[0.98]"
-            >
-              Νέα καταχώρηση ίδιου προϊόντος
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setExistingItem(null);
-                setBarcode("");
-                setManualBarcode("");
-                startDecoding();
-              }}
-              className="h-12 w-full rounded-full px-4 text-sm font-semibold text-ink-muted transition active:bg-surface"
-            >
-              Σάρωση άλλου προϊόντος
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
 
   return (
     <CameraScreen
@@ -510,9 +415,9 @@ export default function Scan() {
 
       {barcode ? (
         <>
-          <div>
+          <div role="status">
             <p className="text-xs font-semibold text-accent-strong">
-              Το barcode αναγνωρίστηκε
+              {isLooking ? "Το βρήκαμε, ψάχνουμε το προϊόν…" : "Το barcode διαβάστηκε"}
             </p>
             <p className="mt-0.5 break-all text-xl font-bold tabular-nums tracking-wide">
               {barcode}
@@ -522,15 +427,18 @@ export default function Scan() {
           <button
             type="button"
             onClick={() => handleBarcode(barcode)}
-            className="h-12 w-full rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99]"
+            disabled={isLooking}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99] disabled:opacity-70"
           >
-            Συνέχεια
+            {isLooking && <Loader2 size={18} className="animate-spin" />}
+            {isLooking ? "Αναζήτηση…" : "Συνέχεια"}
           </button>
 
           <button
             type="button"
             onClick={startDecoding}
-            className="h-11 w-full rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink"
+            disabled={isLooking}
+            className="h-11 w-full rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink disabled:opacity-60"
           >
             Νέα σάρωση
           </button>
@@ -562,13 +470,16 @@ export default function Scan() {
             value={manualBarcode}
             onChange={setManualBarcode}
             onSubmit={handleBarcode}
-            label="Πληκτρολόγηση barcode"
+            label="Γράψε τον αριθμό κάτω από το barcode"
             hint=""
+            busy={isLooking}
+            autoFocus={isPaused}
           />
 
           <button
             type="button"
             onClick={resumeScanning}
+            disabled={isLooking}
             className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink"
           >
             <ScanLine size={16} />

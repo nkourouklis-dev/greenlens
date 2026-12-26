@@ -16,7 +16,7 @@ import type { ContentCategory } from "../types";
  */
 
 const GENERIC_ANALYSIS_ERROR =
-  "Κάτι πήγε στραβά κατά την ανάλυση. Δοκιμάστε ξανά.";
+  "Κάτι πήγε στραβά κατά την ανάλυση. Δοκίμασε ξανά.";
 
 // A couple in parallel keeps a burst of scans moving without hammering the
 // daily budget guard.

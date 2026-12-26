@@ -22,16 +22,16 @@ const SUBTITLE_BY_BAND: Record<ScoreBreakdown["band"], string> = {
   good: "Καλή επιλογή",
   moderate: "Με μέτρο",
   attention: "Καλύτερα με προσοχή",
-  high_attention: "Καλύτερα να το αποφύγεις",
+  high_attention: "Πολλές επισημάνσεις",
   insufficient_data: "",
 };
 
 const SHORT_LABEL_BY_BAND: Record<ScoreBreakdown["band"], string> = {
-  excellent: "Καλό",
+  excellent: "Εξαιρετικό",
   good: "Καλό",
   moderate: "Μέτριο",
   attention: "Προσοχή",
-  high_attention: "Κακό",
+  high_attention: "Χαμηλό",
   insufficient_data: "",
 };
 
@@ -117,6 +117,8 @@ export default function ScoreSummaryCard(props: {
   bars: SubScore[];
   counts: { clean: number; caution: number; flagged: number };
   analysedCount: number;
+  /** Set when half of the label is missing, so the number is capped. */
+  partialNote?: string | null;
   detailsOpen: boolean;
   onToggleDetails: () => void;
 }) {
@@ -191,6 +193,12 @@ export default function ScoreSummaryCard(props: {
             <p className="mt-1 text-sm leading-5 text-white/85">
               {SUBTITLE_BY_BAND[score.band]}
             </p>
+
+            {props.partialNote && (
+              <p className="mt-2 rounded-xl bg-black/20 px-2.5 py-1.5 text-xs font-semibold leading-4">
+                {props.partialNote}
+              </p>
+            )}
           </div>
         </div>
       </div>

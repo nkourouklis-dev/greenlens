@@ -1,5 +1,6 @@
 import type { ScanHistoryItem } from "../types";
 import { collapseRepeatedTitle } from "../utils/productTitle";
+import { persistHistory } from "./historyStorage";
 
 const HISTORY_KEY =
   "greenlens.scan-history.v1";
@@ -13,8 +14,6 @@ const STORAGE_IMAGE_QUALITY = 0.55;
 // like ingredient lists.
 const MAX_OCR_IMAGE_SIZE = 3200;
 const OCR_IMAGE_QUALITY = 0.9;
-
-const MAX_HISTORY_ITEMS = 20;
 
 function readHistory(): ScanHistoryItem[] {
   try {
@@ -59,45 +58,19 @@ export function getHistoryItem(
   );
 }
 
+function writeHistory(
+  history: ScanHistoryItem[],
+  currentId: string | null,
+): boolean {
+  return persistHistory(history, currentId, (json) =>
+    localStorage.setItem(HISTORY_KEY, json),
+  );
+}
+
 export function saveHistoryItem(
   item: ScanHistoryItem,
 ): boolean {
-  const history = [
-    item,
-    ...readHistory(),
-  ].slice(0, MAX_HISTORY_ITEMS);
-
-  try {
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(history),
-    );
-
-    return true;
-  } catch {
-    const trimmed = history
-      .slice(0, 5)
-      .map((entry, index) =>
-        index === 0
-          ? entry
-          : {
-              ...entry,
-              ingredientsPhoto: undefined,
-              productPhoto: undefined,
-            },
-      );
-
-    try {
-      localStorage.setItem(
-        HISTORY_KEY,
-        JSON.stringify(trimmed),
-      );
-
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  return writeHistory([item, ...readHistory()], item.id);
 }
 
 export function updateHistoryItem(
@@ -119,16 +92,7 @@ export function updateHistoryItem(
     ...update,
   };
 
-  try {
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(history),
-    );
-
-    return true;
-  } catch {
-    return false;
-  }
+  return writeHistory(history, id);
 }
 
 export function deleteHistoryItem(
@@ -138,16 +102,7 @@ export function deleteHistoryItem(
     (item) => item.id !== id,
   );
 
-  try {
-    localStorage.setItem(
-      HISTORY_KEY,
-      JSON.stringify(history),
-    );
-
-    return true;
-  } catch {
-    return false;
-  }
+  return writeHistory(history, null);
 }
 
 export function clearHistory(): boolean {

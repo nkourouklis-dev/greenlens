@@ -517,7 +517,7 @@ async function requestJson<T>(
         "error" in result &&
         typeof result.error === "string"
         ? result.error
-        : "Η ανάλυση δεν ολοκληρώθηκε. Δοκιμάστε ξανά.",
+        : "Η ανάλυση δεν ολοκληρώθηκε. Δοκίμασε ξανά.",
     );
   }
 

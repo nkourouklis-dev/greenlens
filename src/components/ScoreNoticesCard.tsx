@@ -30,7 +30,13 @@ export default function ScoreNoticesCard(props: {
   onRescore?: () => void;
   isRescoring?: boolean;
 }) {
-  const notices = props.notices ?? [];
+  const all = props.notices ?? [];
+
+  // "The table was not read" and "partial score, no nutrition" are the same
+  // problem said twice; the first one also says why.
+  const notices = all.some((notice) => notice.code === "nutrition_not_considered")
+    ? all.filter((notice) => notice.code !== "partial_no_nutrition")
+    : all;
 
   if (notices.length === 0) {
     return null;

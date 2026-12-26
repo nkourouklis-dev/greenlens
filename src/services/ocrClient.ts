@@ -48,5 +48,5 @@ export function ocrErrorMessage(code: string | undefined, fallback: string): str
 function readError(value: unknown): string {
   const code = typeof value === "object" && value !== null && "code" in value && typeof value.code === "string" ? value.code : undefined;
   const message = typeof value === "object" && value !== null && "error" in value && typeof value.error === "string" ? value.error : "";
-  return ocrErrorMessage(code, message || "Δεν μπορέσαμε να διαβάσουμε καθαρά την ετικέτα. Δοκιμάστε ξανά με καλύτερο φωτισμό.");
+  return ocrErrorMessage(code, message || "Δεν μπορέσαμε να διαβάσουμε καθαρά την ετικέτα. Δοκίμασε ξανά με καλύτερο φωτισμό.");
 }

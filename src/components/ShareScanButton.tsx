@@ -50,7 +50,7 @@ export default function ShareScanButton({
 
     const headline = [
       typeof score === "number"
-        ? `${title} — Score ${score}/100`
+        ? `${title}: ${score}/100`
         : title,
       categoryLabel ? `(${categoryLabel})` : "",
     ]

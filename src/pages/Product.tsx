@@ -1,13 +1,16 @@
 import {
   Camera,
+  Flag,
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Link,
   useNavigate,
   useParams,
 } from "react-router-dom";
+import { supportEmail } from "../config";
 import { getHistoryItem } from "../services/historyService";
 import { refreshFromCatalogue } from "../services/catalogueRefresh";
 import { requestProductRescore } from "../services/analysisClient";
@@ -213,10 +216,9 @@ export default function Product() {
     <main className="min-h-screen bg-canvas pb-5 text-ink">
       <section className="mx-auto max-w-md">
         {/* Compact header: a thumbnail beside the name, so the score is on
-            screen without scrolling. The top padding keeps the text clear
-            of the floating back button; min-h lets a long name grow
-            downwards instead of climbing out under the status bar. */}
-        <div className="flex items-start gap-4 px-4 pb-4 pt-16">
+            screen without scrolling. MobileNav already reserves the row of the
+            floating back button above it. */}
+        <div className="flex items-start gap-4 px-4 pb-1 pt-2">
           {photoSource && (
             <img
               src={photoSource}
@@ -376,12 +378,27 @@ export default function Product() {
           </button>
         </div>
 
+        <a
+          href={`mailto:${supportEmail}?subject=${encodeURIComponent(
+            `GreenLens: διόρθωση για ${item.barcode}`,
+          )}&body=${encodeURIComponent(
+            `Προϊόν: ${item.productName ?? "χωρίς όνομα"}\nBarcode: ${item.barcode}\n\nΤι δεν είναι σωστό:\n`,
+          )}`}
+          className="flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-accent-soft"
+        >
+          <Flag size={16} aria-hidden />
+          Κάτι δεν είναι σωστό; Πες το μας
+        </a>
+
         <p className="pb-3 text-xs leading-5 text-slate-500">
           Η ανάλυση είναι ενημερωτική και δεν
           αποτελεί ιατρική συμβουλή. Οι επιδράσεις
           μπορεί να εξαρτώνται από ποσότητα,
           συχνότητα χρήσης, αλλεργίες και ατομικές
-          ανάγκες.
+          ανάγκες.{" "}
+          <Link to="/about" className="font-semibold text-accent-soft underline underline-offset-2">
+            Πώς βαθμολογούμε και πηγές
+          </Link>
         </p>
         </div>
       </section>
@@ -592,6 +609,13 @@ function Result(props: {
         bars={subScoresFor(props.score, ingredientInsights)}
         counts={counts}
         analysedCount={itemCount}
+        partialNote={
+          props.score.notices?.some(
+            (notice) => notice.code === "partial_no_nutrition",
+          )
+            ? "Μερική βαθμολογία, έως 65: λείπει ο διατροφικός πίνακας"
+            : null
+        }
         detailsOpen={detailsOpen}
         onToggleDetails={() => setDetailsOpen((open) => !open)}
       />
@@ -662,7 +686,11 @@ function Result(props: {
               key={group}
               title={groupTitle[group]}
               count={list.length}
-              defaultOpen={group === "good" && groups.caution.length === 0}
+              defaultOpen={
+                groups.caution.length === 0 &&
+                (group === "good" ||
+                  (groups.good.length === 0 && list.length <= 6))
+              }
             >
               {list.map((entry) => entry.node)}
             </SectionDrawer>

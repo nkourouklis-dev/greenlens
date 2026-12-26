@@ -4,6 +4,7 @@ import MobileNav from "./components/MobileNav";
 import { CameraProvider } from "./contexts/CameraContext";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AnalysisBanner from "./components/AnalysisBanner";
+import ScrollToTop from "./components/ScrollToTop";
 import { resumePendingAnalyses } from "./services/analysisJobs";
 
 const Home = lazy(() => import("./pages/Home"));
@@ -16,6 +17,8 @@ const Product = lazy(() => import("./pages/Product"));
 const History = lazy(() => import("./pages/History"));
 const IngredientsReview = lazy(() => import("./pages/IngredientsReview"));
 const AnalysisRun = lazy(() => import("./pages/AnalysisRun"));
+const About = lazy(() => import("./pages/About"));
+const Privacy = lazy(() => import("./pages/Privacy"));
 const AdminCapture = lazy(() => import("./pages/AdminCapture"));
 const AdminProducts = lazy(() => import("./pages/AdminProducts"));
 const AdminScanFailures = lazy(
@@ -49,6 +52,7 @@ export default function App() {
           navigation across the scan flow instead of being re-acquired
           (and re-prompted for permission) on every step. */}
       <CameraProvider>
+        <ScrollToTop />
         <MobileNav />
         <AnalysisBanner />
         <ErrorBoundary>
@@ -64,6 +68,8 @@ export default function App() {
               <Route path="/product/:id" element={<Product />} />
               <Route path="/product/:id/analysis" element={<AnalysisRun />} />
               <Route path="/history" element={<History />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/privacy" element={<Privacy />} />
               <Route path="/admin/capture" element={<AdminCapture />} />
               <Route path="/admin" element={<AdminProducts />} />
               <Route

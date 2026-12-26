@@ -31,6 +31,9 @@ jobs:
       - name: Worker tests
         run: npm run worker:test
 
+      - name: App tests
+        run: npm run app:test
+
       # Also generates worker/worker-configuration.d.ts (gitignored), which
       # the frontend build below needs for the worker modules it imports.
       - name: Worker typecheck

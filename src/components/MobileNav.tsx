@@ -62,6 +62,16 @@ export default function MobileNav() {
 
   // The camera screens (CameraScreen.tsx) are full-screen with their own
   // back button and controls; the floating nav would sit on the shutter.
+  // Opened directly (a shared link, a reload) there is no in-app page behind
+  // this one, and navigate(-1) would leave the app or do nothing.
+  function goBack() {
+    if (window.history.state && window.history.state.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate("/");
+    }
+  }
+
   if (chromeHidden) {
     return null;
   }
@@ -73,7 +83,7 @@ export default function MobileNav() {
       {canGoBack && (
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={goBack}
           aria-label="Πίσω"
           className={`fixed left-4 top-[max(0.75rem,env(safe-area-inset-top))] z-20 flex h-11 w-11 items-center justify-center rounded-full border border-line-subtle bg-surface/90 text-ink shadow-md backdrop-blur transition active:scale-95 ${
             hidesOnScroll && scrolledDown

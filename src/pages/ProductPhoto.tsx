@@ -119,7 +119,8 @@ export default function ProductPhoto() {
         title="Φωτογράφισε την μπροστινή όψη"
         description="Να φαίνονται η μάρκα και το όνομα του προϊόντος, για την αναγνώρισή του."
         hint="Γέμισε το πλαίσιο με τη συσκευασία"
-        actionLabel="Αποθήκευση"
+        actionLabel="Ολοκλήρωση"
+        busyLabel="Αναγνώριση προϊόντος…"
         icon="pack"
         onContinue={saveProduct}
         isSaving={isSaving}

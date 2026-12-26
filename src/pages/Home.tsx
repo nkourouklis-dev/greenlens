@@ -2,7 +2,6 @@ import {
   Apple,
   Camera,
   ChevronRight,
-  History,
   ScanLine,
   ShieldAlert,
   ShieldCheck,
@@ -11,7 +10,7 @@ import {
   Wheat,
 } from "lucide-react";
 import { useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getHistory } from "../services/historyService";
 import { formatRelativeDate, scoreBandMeta } from "../utils/scoreBand";
 import type { ScanHistoryItem } from "../types";
@@ -161,7 +160,7 @@ export default function Home() {
   return (
     <main className="bg-canvas pb-[calc(var(--nav-clearance)+1rem)] text-ink">
       {/* Dark hero that bleeds to the edges */}
-      <div className="relative overflow-hidden rounded-b-[2.5rem] bg-gradient-to-br from-[#052e22] via-[#064e3b] to-[#0b7a52] px-5 pb-10 pt-12 text-white">
+      <div className="relative overflow-hidden rounded-b-[2.5rem] bg-gradient-to-br from-[#052e22] via-[#064e3b] to-[#0b7a52] px-5 pb-8 pt-[calc(env(safe-area-inset-top)+2rem)] text-white">
         <div
           aria-hidden
           className="gl-drift pointer-events-none absolute -right-20 -top-20 h-80 w-80 rounded-full bg-[#34d399]/30 blur-3xl"
@@ -184,10 +183,10 @@ export default function Home() {
         <section className="relative mx-auto max-w-md">
           <p className="gl-fade-up inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-[#a7f3d0] backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-[#6ee7b7]" />
-            AI Ingredient Scanner
+            Έλεγχος ετικέτας
           </p>
           <h1
-            className="gl-fade-up mt-4 text-[3.4rem] font-extrabold leading-[1.02] tracking-tight"
+            className="gl-fade-up mt-4 text-[2.75rem] font-extrabold leading-[1.05] tracking-tight"
             style={{ animationDelay: "0.05s" }}
           >
             Σκάναρε<span className="text-[#6ee7b7]">.</span>
@@ -207,29 +206,18 @@ export default function Home() {
             προσοχής, με μία ματιά.
           </p>
 
-          <HeroCard />
-
-          <div
-            className="gl-fade-up mt-8 flex flex-col gap-3"
-            style={{ animationDelay: "0.25s" }}
+          <button
+            type="button"
+            onClick={() => navigate("/scan")}
+            className="gl-pulse-ring mt-6 flex h-16 w-full items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-extrabold text-emerald-900 shadow-xl shadow-black/25 transition active:scale-[0.98]"
           >
-            <button
-              type="button"
-              onClick={() => navigate("/scan")}
-              className="gl-pulse-ring flex h-16 w-full items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-extrabold text-emerald-900 shadow-xl shadow-black/25 transition active:scale-[0.98]"
-            >
-              <ScanLine size={24} />
-              Σάρωση προϊόντος
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("/history")}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-6 text-base font-semibold text-white backdrop-blur transition active:scale-[0.98]"
-            >
-              <History size={18} />
-              Ιστορικό σαρώσεων
-            </button>
-          </div>
+            <ScanLine size={24} />
+            Σάρωση προϊόντος
+          </button>
+
+          {/* Shows a newcomer what comes out of a scan. Whoever has scanned
+              already gets their own products there instead. */}
+          {history.length === 0 && <HeroCard />}
         </section>
       </div>
 
@@ -356,6 +344,15 @@ export default function Home() {
             <span>{scale[scale.length - 1].label}</span>
           </div>
         </div>
+
+        <nav aria-label="Πληροφορίες" className="flex justify-center gap-6">
+          <Link to="/about" className="flex min-h-11 items-center text-sm font-semibold text-accent-soft">
+            Βαθμολογία και πηγές
+          </Link>
+          <Link to="/privacy" className="flex min-h-11 items-center text-sm font-semibold text-accent-soft">
+            Απόρρητο
+          </Link>
+        </nav>
 
         <p className="pb-2 text-center text-xs text-ink-faint">
           Φτιάχτηκε από το{" "}

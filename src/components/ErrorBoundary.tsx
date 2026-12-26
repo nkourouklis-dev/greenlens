@@ -40,7 +40,7 @@ export default class ErrorBoundary extends Component<
               role="alert"
               className="mt-6 rounded-xl border border-red-400/40 bg-red-950/40 p-4 leading-6 text-red-100"
             >
-              Κάτι πήγε στραβά. Δοκιμάστε ξανά.
+              Κάτι πήγε στραβά. Δοκίμασε ξανά.
             </p>
 
             <button

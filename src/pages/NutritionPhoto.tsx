@@ -77,10 +77,11 @@ export default function NutritionPhoto() {
         description="Ο πίνακας «Διατροφικές πληροφορίες», συνήθως στο πλάι ή στο πίσω μέρος. Μετράει στη βαθμολογία."
         hint="Χωράει ολόκληρος ο πίνακας στο πλαίσιο"
         actionLabel="Ανάγνωση πίνακα"
+        busyLabel="Διαβάζουμε τον πίνακα…"
         icon="list"
         onContinue={readTable}
         onSkip={goOn}
-        skipLabel="Παράλειψη — δεν έχει πίνακα"
+        skipLabel="Δεν έχει πίνακα, παράλειψη"
         isSaving={isSaving}
         error={error}
       />

@@ -8,6 +8,7 @@ import {
   getStorageUsage,
 } from "../services/historyService";
 import { formatRelativeDate, scoreBandMeta } from "../utils/scoreBand";
+import { searchKey } from "../utils/searchText";
 import type { ScanHistoryItem } from "../types";
 import { useAnalysisJobs } from "../services/analysisJobs";
 
@@ -81,13 +82,9 @@ export default function History() {
   }
 
   const visible = history.filter((item) =>
-    (
-      (item.productName || "Νέο προϊόν") +
-      " " +
-      item.barcode
-    )
-      .toLowerCase()
-      .includes(query.toLowerCase()),
+    searchKey(
+      `${item.productBrand ?? ""} ${item.productName || "Νέο προϊόν"} ${item.barcode}`,
+    ).includes(searchKey(query)),
   );
 
   const scores = history
@@ -135,7 +132,7 @@ export default function History() {
             Ιστορικό<span className="text-[#6ee7b7]">.</span>
           </h1>
           <p className="mt-1 text-sm text-emerald-50/70">
-            Όλα όσα έχεις σαρώσει, αποθηκευμένα στη συσκευή σου.
+            Οι σαρώσεις σου, αποθηκευμένες μόνο σε αυτή τη συσκευή.
           </p>
 
           {history.length > 0 && (
@@ -170,7 +167,7 @@ export default function History() {
                 setQuery(event.target.value)
               }
               placeholder="Αναζήτηση προϊόντος ή barcode"
-              className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-sm text-ink shadow-lg shadow-black/20"
+              className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-base text-ink shadow-lg shadow-black/20"
             />
           </label>
         </div>
@@ -288,7 +285,7 @@ export default function History() {
                         setPendingDelete(item.id)
                       }
                       aria-label="Διαγραφή σάρωσης"
-                      className="rounded-lg p-2 text-slate-400"
+                      className="-m-1 flex h-11 w-11 items-center justify-center rounded-full text-slate-400"
                     >
                       <Trash2 size={18} />
                     </button>

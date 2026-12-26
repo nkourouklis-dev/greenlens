@@ -35,7 +35,8 @@ iPhone / browser ──► https://greenlens.stoaops.com   (Cloudflare Pages, Re
                        └─ Open Food Facts / Open Beauty Facts public APIs (cached in D1)
 ```
 
-- Frontend → API URL comes from `VITE_API_BASE_URL` (`.env.production`, committed, value = the workers.dev URL).
+- Frontend → API URL comes from `VITE_API_BASE_URL` (the workers.dev URL), set in the Cloudflare Pages build settings; `.env.production` is
+  git-ignored, so a local production build needs the variable passed in.
   In `vite dev` it is hard-wired to `http://127.0.0.1:8787` (`src/config.ts`) — a phone opening the dev server
   cannot reach that.
 - **CORS is an allow-list** in `worker/cors.ts` (`isAllowedOrigin`): `localhost:5173`, `greenlens.stoaops.com`,
@@ -220,12 +221,21 @@ history and flow screens in one green visual language (`a181ce7`); canonical dom
 credit (`ac0cee6`). Uncommitted at 11-11: the Product page cards (ExecutiveSummaryCard, ScoreBreakdownPanel, summary
 section) being moved from the old dark slate classes to the light design tokens.
 
+**Phase 10 — Usability pass before the App Store (2026-12-26, branch `ux/app-store-readiness`, not deployed).** A
+barcode already on the phone opens its result directly (the "already exists" screen is gone: its "register again" led
+through three photos to the same stored result). Lookups show progress and cannot run twice; hand-typed barcodes are
+checked (`src/utils/barcode.ts`); offline is no longer reported as "unknown product". History keeps 200 scans, photos
+on the newest 20, and gives up old photos before scans when storage is full (`historyStorage.ts`). One-time consent
+before the first photo (`photoConsent.ts`), `/about` (method and sources) and `/privacy`. Home shows the scan button
+without scrolling. Client helpers are tested in `tests/` (`npm run app:test`).
+
 ## 8. Known open items and decisions pending
 
 - Azure resource `greenlens-ai`: confirm pricing tier is F0; if not, lower `AZURE_OCR_MONTHLY_BUDGET`. A $1 budget
   alert exists but only notifies.
-- **Open-photo disclosure (deferred 09-14):** users are never told their label photo is stored, shown to other
-  users scanning the same barcode, and sent to Azure. Fix before any release beyond friends.
+- **Photo moderation:** `storeScanPhoto` accepts a front photo for any barcode and `runProductPhoto` serves the newest
+  one, so an anonymous upload replaces the picture of even a verified product. Fix before any public release.
+- Photo disclosure is written (Phase 10) but live only after a deploy; no retention period has been decided.
 - Cloudflare usage notifications and an Azure budget alarm must be set by the owner in the dashboards.
 - Combined multi-photo score (all PIM photos of a barcode, "not taken into account" notice, "add the other photo"
   merge) was proposed 09-16 and is **not built**; ABV curve and merge rules were decided, the rest awaits answers.

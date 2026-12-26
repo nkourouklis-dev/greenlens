@@ -7,11 +7,10 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    visualizer({
-      open: true,
-      gzipSize: true,
-      filename: 'stats.html',
-    }),
+    // Bundle report on request only: ANALYZE=1 npm run build
+    ...(process.env.ANALYZE
+      ? [visualizer({ open: true, gzipSize: true, filename: 'stats.html' })]
+      : []),
   ],
   build: {
     rollupOptions: {

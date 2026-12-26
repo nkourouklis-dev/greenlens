@@ -15,7 +15,7 @@ export default function SectionDrawer(props: {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center justify-between gap-2 px-1 py-1 text-left text-sm font-bold text-slate-300"
+        className="flex min-h-11 w-full items-center justify-between gap-2 px-1 text-left text-sm font-bold text-slate-300"
       >
         <span>
           {props.title} ({props.count})

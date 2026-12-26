@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Image as ImageIcon, RotateCcw } from "lucide-react";
+import { Image as ImageIcon, Loader2, RotateCcw } from "lucide-react";
+import { Link } from "react-router-dom";
 import CameraScreen from "./CameraScreen";
 import {
   estimateSharpness,
@@ -7,6 +8,7 @@ import {
   useCameraViewport,
 } from "../contexts/CameraContext";
 import { usePhotoFilePicker } from "../hooks/usePhotoFilePicker";
+import { givePhotoConsent, hasPhotoConsent } from "../services/photoConsent";
 
 interface PhotoCaptureProps {
   /** Heading of the bottom sheet while framing, e.g. "Φωτογράφισε τα συστατικά". */
@@ -18,6 +20,8 @@ interface PhotoCaptureProps {
   actionLabel: string;
   onContinue: (file: File) => void;
   isSaving?: boolean;
+  /** What the button says while the photo is being handled. */
+  busyLabel?: string;
   error?: string;
   /**
    * Which kind of shot this is: "list" is the ingredients list (lines of
@@ -90,6 +94,7 @@ export default function PhotoCapture({
   actionLabel,
   onContinue,
   isSaving = false,
+  busyLabel = "Αποθήκευση…",
   error,
   icon,
   step,
@@ -113,6 +118,7 @@ export default function PhotoCapture({
   const [isBlurry, setIsBlurry] = useState(false);
   const [captureError, setCaptureError] = useState(false);
   const [seemsTooFar, setSeemsTooFar] = useState(false);
+  const [consented, setConsented] = useState(hasPhotoConsent);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -271,7 +277,46 @@ export default function PhotoCapture({
     >
       {filePicker.input}
 
-      {previewUrl ? (
+      {!consented ? (
+        /* Asked once, before the first photo leaves the phone: the photo is
+           shared and read by outside services, which nobody would guess. */
+        <>
+          <div>
+            <h1 className="text-lg font-bold leading-tight">
+              Πριν την πρώτη φωτογραφία
+            </h1>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-5 text-ink-muted">
+              <li>
+                Το κείμενο διαβάζεται από το Microsoft Azure και το προϊόν
+                αναγνωρίζεται με AI της Cloudflare.
+              </li>
+              <li>
+                Η φωτογραφία αποθηκεύεται και μπορεί να τη δει όποιος σαρώσει
+                το ίδιο προϊόν.
+              </li>
+              <li>Φωτογράφισε μόνο τη συσκευασία, όχι πρόσωπα ή έγγραφα.</li>
+            </ul>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              givePhotoConsent();
+              setConsented(true);
+            }}
+            className="h-12 w-full rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99]"
+          >
+            Συμφωνώ, συνέχεια
+          </button>
+
+          <Link
+            to="/privacy"
+            className="flex h-11 items-center justify-center text-sm font-semibold text-accent-soft"
+          >
+            Πολιτική απορρήτου
+          </Link>
+        </>
+      ) : previewUrl ? (
         <>
           <div>
             <h1 className="text-lg font-bold leading-tight">Διαβάζεται καθαρά;</h1>
@@ -293,9 +338,10 @@ export default function PhotoCapture({
             type="button"
             disabled={!file || isSaving}
             onClick={() => file && onContinue(file)}
-            className="h-12 w-full rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-faint"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-faint"
           >
-            {isSaving ? "Αποθήκευση..." : actionLabel}
+            {isSaving && <Loader2 size={18} className="animate-spin" />}
+            {isSaving ? busyLabel : actionLabel}
           </button>
 
           <div className="flex gap-2">
