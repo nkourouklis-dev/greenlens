@@ -1,6 +1,5 @@
 import { useState } from "react";
 import type { ScoreBreakdown } from "../types";
-import { isUnusableCopy } from "../../worker/copyQuality";
 
 type ShareScanButtonProps = {
   productName?: string;
@@ -8,10 +7,12 @@ type ShareScanButtonProps = {
   score?: number | null;
   band?: ScoreBreakdown["band"] | null;
   category?: string | null;
-  summary?: string;
-  positives?: string[];
-  attentionItems?: string[];
   allergens?: string[];
+  cereals?: string[];
+  traces?: string[];
+  conflict?: boolean;
+  partial?: boolean;
+  reviewed?: boolean;
 };
 
 const GREENLENS_URL = "https://greenlens.stoaops.com";
@@ -34,10 +35,7 @@ export default function ShareScanButton({
   score,
   band,
   category,
-  summary,
-  positives,
-  attentionItems,
-  allergens,
+  allergens, cereals, traces, conflict, partial, reviewed,
 }: ShareScanButtonProps) {
   const [feedback, setFeedback] = useState("");
 
@@ -59,30 +57,13 @@ export default function ShareScanButton({
 
     lines.push(emoji ? `${emoji} ${headline}` : headline);
 
-    if (summary?.trim()) {
-      lines.push("", summary.trim());
-    }
-
-    const bullets = (label: string, items?: string[]) => {
-      const clean = (items ?? [])
-        .map((item) => item?.trim())
-        .filter((item): item is string => Boolean(item) && !isUnusableCopy(item as string))
-        .slice(0, 4);
-
-      if (clean.length === 0) {
-        return;
-      }
-
-      lines.push("", label);
-
-      for (const item of clean) {
-        lines.push(`• ${item}`);
-      }
-    };
-
-    bullets("Θετικά:", positives);
-    bullets("Προσοχή:", attentionItems);
-    bullets("Περιέχει αλλεργιογόνα:", allergens);
+    if (partial) lines.push("Μερική βαθμολογία");
+    if (!reviewed) lines.push("Χωρίς επιβεβαίωση συντάκτη");
+    if (allergens?.length) lines.push("Εντοπίστηκαν στην ετικέτα — " + allergens.join(", "));
+    if (cereals?.length) lines.push("Σιτηρά — " + cereals.join(", "));
+    if (traces?.length) lines.push("Πιθανά ίχνη — " + traces.join(", "));
+    if (conflict) lines.push("Αντικρουόμενες ενδείξεις για τη γλουτένη.");
+    lines.push("Αν έχεις αλλεργία, έλεγξε τη συσκευασία.");
 
     if (barcode?.trim()) {
       lines.push("", `Barcode: ${barcode.trim()}`);

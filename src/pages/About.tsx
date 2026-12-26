@@ -3,15 +3,14 @@ import FlowHeader from "../components/FlowHeader";
 import InfoSection from "../components/InfoSection";
 import { supportEmail } from "../config";
 
-// The band limits mirror bandForScore (worker/scoring.ts), the 60/40 split and
-// the 65 cap mirror worker/foodScore.ts. Change them together.
-const bands = [
-  { range: "85–100", label: "Εξαιρετική", dot: "bg-emerald-500" },
-  { range: "70–84", label: "Καλή", dot: "bg-green-500" },
-  { range: "50–69", label: "Μέτρια", dot: "bg-amber-500" },
-  { range: "30–49", label: "Χρειάζεται προσοχή", dot: "bg-orange-500" },
-  { range: "0–29", label: "Πολλές επισημάνσεις", dot: "bg-red-500" },
-];
+import { scoreScale } from "../../worker/scoringVersion";
+import { scoreBandMeta } from "../utils/scoreBand";
+
+const bands = scoreScale.map(({ minimum, band }, i) => ({
+  range: minimum + "–" + (i ? scoreScale[i - 1].minimum - 1 : 100),
+  label: scoreBandMeta[band].label,
+  dot: scoreBandMeta[band].dotClass,
+}));
 
 const sources = [
   {
@@ -42,7 +41,7 @@ export default function About() {
     <main className="bg-canvas px-4 text-ink">
       <FlowHeader
         title="Πώς βαθμολογούμε"
-        subtitle="Σταθεροί κανόνες: ίδια ετικέτα, ίδια βαθμολογία."
+        subtitle="Τι μετράμε και πότε λείπουν στοιχεία."
       />
 
       <div className="mx-auto flex max-w-md flex-col gap-4 pb-6">
@@ -60,11 +59,13 @@ export default function About() {
 
         <InfoSection title="Τρόφιμα και ποτά">
           <p>
-            Το 60% της βαθμολογίας είναι τα διατροφικά στοιχεία, με τον
-            αλγόριθμο Nutri-Score. Το 40% είναι τα συστατικά και τα πρόσθετα.
+            Όταν έχουμε πλήρη στοιχεία, τα διατροφικά δεδομένα μετρούν 60% και τα συστατικά μαζί με τα πρόσθετα 40%. Η κλάση A του Nutri-Score αντιστοιχεί σε 92, η B σε 77, η C σε 60, η D σε 40 και η E σε 15. Έτσι ο συνδυασμός φτάνει έως 95/100.
           </p>
           <p>
-            Αν λείπει ο διατροφικός πίνακας, η βαθμολογία δεν ξεπερνά το 65.
+            Στη δική μας εκτίμηση, τα σάκχαρα που υπολογίζουμε ότι προέρχονται από ολόκληρα φρούτα μετρούν στο μισό. Η προσαρμογή αυτή δεν αλλάζει το επίσημο Nutri-Score.
+          </p>
+          <p>
+            Με μόνο διατροφικό πίνακα μετρά η διατροφική κλάση. Με μόνο συστατικά το όριο είναι 65, με εξαίρεση το σκέτο νερό.
             Στα αλκοολούχα αφαιρούνται επιπλέον βαθμοί ανάλογα με τον βαθμό
             αλκοόλ.
           </p>
@@ -78,12 +79,17 @@ export default function About() {
           </p>
         </InfoSection>
 
+        <InfoSection title="Πότε δεν δίνουμε βαθμό">
+          <p>Δεν βαθμολογούμε χημικές αναλύσεις ή είδη εκτός τροφίμων και καλλυντικών. Όταν τα στοιχεία δεν επαρκούν ή χρειάζονται επανέλεγχο, εξηγούμε τι λείπει.</p>
+        </InfoSection>
+
         <InfoSection title="Αλλεργιογόνα">
+          <p>Τα πιθανά ίχνη εμφανίζονται χωριστά από τα συστατικά. Η απουσία προειδοποίησης δεν εγγυάται απουσία αλλεργιογόνων.</p>
           <p>
-            Εμφανίζονται ως πληροφορία και δεν ρίχνουν τη βαθμολογία. Η
-            ανάγνωση μιας φωτογραφίας μπορεί να κάνει λάθος:{" "}
+            Τα τροφικά αλλεργιογόνα επισημαίνονται χωρίς ποινή. Στα καλλυντικά, ορισμένες αρωματικές ουσίες επηρεάζουν τον βαθμό ως ομάδα. Η
+            ανάγνωση της φωτογραφίας μπορεί να έχει λάθη.{" "}
             <strong className="text-ink">
-              αν έχεις αλλεργία, διάβασε πάντα την ίδια τη συσκευασία.
+              Αν έχεις αλλεργία, διάβασε πάντα την ίδια τη συσκευασία.
             </strong>
           </p>
         </InfoSection>

@@ -725,7 +725,7 @@ export function useCamera(): CameraContextValue {
 // container as the current video viewport on mount, starts the shared
 // stream (a no-op if it is already running), and detaches the viewport
 // (without stopping the stream) on unmount.
-export function useCameraViewport() {
+export function useCameraViewport(enabled = true) {
   const {
     attachViewport,
     start,
@@ -740,6 +740,7 @@ export function useCameraViewport() {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     attachViewport(containerRef.current);
     start();
 
@@ -748,7 +749,7 @@ export function useCameraViewport() {
       stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [enabled]);
 
   return {
     containerRef,

@@ -103,13 +103,14 @@ export default function PhotoCapture({
   onSkip,
   skipLabel = "Παράλειψη",
 }: PhotoCaptureProps) {
+  const [consented, setConsented] = useState(hasPhotoConsent);
   const {
     containerRef,
     isActive: isCameraActive,
     error: cameraError,
     captureFrame,
     videoRef,
-  } = useCameraViewport();
+  } = useCameraViewport(consented);
 
   const guideRef = useRef<HTMLDivElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -118,7 +119,6 @@ export default function PhotoCapture({
   const [isBlurry, setIsBlurry] = useState(false);
   const [captureError, setCaptureError] = useState(false);
   const [seemsTooFar, setSeemsTooFar] = useState(false);
-  const [consented, setConsented] = useState(hasPhotoConsent);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -247,7 +247,7 @@ export default function PhotoCapture({
   return (
     <CameraScreen
       viewportRef={containerRef}
-      hideVideo={Boolean(previewUrl)}
+      hideVideo={!consented || Boolean(previewUrl)}
       step={
         step !== undefined && stepCount !== undefined
           ? { current: step, total: stepCount }
@@ -275,11 +275,9 @@ export default function PhotoCapture({
         ) : null
       }
     >
-      {filePicker.input}
+      {consented && filePicker.input}
 
       {!consented ? (
-        /* Asked once, before the first photo leaves the phone: the photo is
-           shared and read by outside services, which nobody would guess. */
         <>
           <div>
             <h1 className="text-lg font-bold leading-tight">
@@ -287,13 +285,9 @@ export default function PhotoCapture({
             </h1>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-5 text-ink-muted">
               <li>
-                Το κείμενο διαβάζεται από το Microsoft Azure και το προϊόν
-                αναγνωρίζεται με AI της Cloudflare.
+                Το Microsoft Azure διαβάζει την ετικέτα. Η Cloudflare AI αναγνωρίζει τη συσκευασία και μπορεί να διαβάσει τον πίνακα και το κείμενο.
               </li>
-              <li>
-                Η φωτογραφία αποθηκεύεται και μπορεί να τη δει όποιος σαρώσει
-                το ίδιο προϊόν.
-              </li>
+              <li>Οι φωτογραφίες σου δεν δημοσιεύονται. Το ιστορικό μένει στη συσκευή.</li>
               <li>Φωτογράφισε μόνο τη συσκευασία, όχι πρόσωπα ή έγγραφα.</li>
             </ul>
           </div>
@@ -309,6 +303,11 @@ export default function PhotoCapture({
             Συμφωνώ, συνέχεια
           </button>
 
+          {onSkip ? (
+            <button type="button" className="min-h-11 font-semibold" onClick={onSkip} disabled={isSaving}>{skipLabel}</button>
+          ) : (
+            <Link to="/scan" className="flex min-h-11 items-center justify-center font-semibold">Επιστροφή στη σάρωση</Link>
+          )}
           <Link
             to="/privacy"
             className="flex h-11 items-center justify-center text-sm font-semibold text-accent-soft"
@@ -425,6 +424,7 @@ export default function PhotoCapture({
             <button
               type="button"
               onClick={onSkip}
+              disabled={isSaving}
               className="h-11 w-full rounded-full px-4 text-sm font-semibold text-ink-muted transition active:bg-surface"
             >
               {skipLabel}

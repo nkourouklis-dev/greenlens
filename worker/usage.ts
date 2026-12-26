@@ -366,3 +366,19 @@ export async function readUsageReport(
     history,
   };
 }
+
+// A single conditional UPSERT serializes reservations in D1, including the
+// combined daily text + vision budget. An ambiguous timeout consumes its slot.
+export async function reserveCall(db: D1Like, service: BillableService, budgets: BudgetLimits, now = new Date()) {
+  const today = utcDay(now);
+  const azure = service === "azure_ocr";
+  const result = await db.prepare(
+    "INSERT INTO usage_counters(day, service, calls) " +
+    "SELECT ?, ?, 1 WHERE (SELECT COALESCE(SUM(calls), 0) FROM usage_counters " +
+    "WHERE day BETWEEN ? AND ? AND service IN (?, ?)) < ? " +
+    "ON CONFLICT(day, service) DO UPDATE SET calls = calls + 1 RETURNING calls"
+  ).bind(today, service, azure ? firstOfMonth(today) : today, today,
+    azure ? service : "workers_ai_text", azure ? service : "workers_ai_vision",
+    azure ? budgets.azureOcrMonthly : budgets.workersAiDaily).all();
+  if (result.results.length !== 1) throw new Error("Usage limit reached");
+}

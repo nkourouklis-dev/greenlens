@@ -25,10 +25,9 @@ export default function ProductPhoto() {
 
     try {
       const productPhoto = await compressImageForStorage(file);
-      // Also stores the photo in the shared catalogue (R2) for this barcode.
       const identity = await identifyProduct(productPhoto, barcode);
 
-      const saved = updateHistoryItem(id, { productPhoto });
+      const saved = updateHistoryItem(id, { productPhoto, privateScan: true });
 
       if (!saved) {
         setError("Ο χώρος αποθήκευσης της συσκευής δεν επαρκεί. Δοκίμασε μικρότερη φωτογραφία.");
@@ -53,8 +52,8 @@ export default function ProductPhoto() {
     }
   }
 
-  async function saveProduct(file: File) {
-    if (offId) {
+  async function saveProduct(file?: File) {
+    if (offId && file) {
       await addPhotoToOffResult(file, offId);
       return;
     }
@@ -73,22 +72,28 @@ export default function ProductPhoto() {
     const scanId = productId ?? crypto.randomUUID();
     const nutritionText = productId ? getNutritionDraft(productId) : null;
     try {
-            const productPhoto =
-        await compressImageForStorage(file);
-
-      setIsSaving(true);
-
-      const identity =
-        await identifyProduct(
-        productPhoto,
-        barcode,
-      );
+      const productPhoto = file ? await compressImageForStorage(file) : undefined;
+      const identity = productPhoto ? await identifyProduct(productPhoto, barcode) : null;
 
       const displayName = identity
         ? composeDisplayTitle(identity.brand, identity.productName)
         : "";
 
-      const wasSaved = saveHistoryItem({ id: scanId, barcode, status: "unknown", scannedAt: new Date().toISOString(), ...(ingredientsPhoto ? { ingredientsPhoto } : {}), productPhoto,productName: displayName || undefined,...(identity?.brand?.trim() ? { productBrand: identity.brand.trim() } : {}),ocrRawText: ocrDraft?.result.rawText, ocrConfidence: ocrDraft?.result.confidence, categoryOverride: ocrDraft?.categoryOverride, ...(nutritionText ? { extraLabelTexts: [nutritionText] } : {}) });
+      const wasSaved = saveHistoryItem({
+        id: scanId,
+        barcode,
+        privateScan: true,
+        status: "unknown",
+        scannedAt: new Date().toISOString(),
+        ingredientsPhoto: ingredientsPhoto ?? undefined,
+        productPhoto,
+        productName: displayName || undefined,
+        productBrand: identity?.brand?.trim() || undefined,
+        ocrRawText: ocrDraft?.result.rawText,
+        ocrConfidence: ocrDraft?.result.confidence,
+        categoryOverride: ocrDraft?.categoryOverride,
+        extraLabelTexts: nutritionText ? [nutritionText] : undefined,
+      });
       if (!wasSaved) {
         setError("Ο χώρος αποθήκευσης της συσκευής δεν επαρκεί. Δοκίμασε μικρότερη φωτογραφία.");
         return;
@@ -116,7 +121,7 @@ export default function ProductPhoto() {
         step={3}
         stepCount={3}
         barcode={barcode || undefined}
-        title="Φωτογράφισε την μπροστινή όψη"
+        title="Μπροστινή όψη (προαιρετικά)"
         description="Να φαίνονται η μάρκα και το όνομα του προϊόντος, για την αναγνώρισή του."
         hint="Γέμισε το πλαίσιο με τη συσκευασία"
         actionLabel="Ολοκλήρωση"
@@ -125,11 +130,8 @@ export default function ProductPhoto() {
         onContinue={saveProduct}
         isSaving={isSaving}
         error={error}
-        {...(offId
-          ? {
-              onSkip: () => navigate(`/product/${offId}`, { replace: true }),
-            }
-          : {})}
+        onSkip={() => offId ? navigate("/product/" + offId, { replace: true }) : void saveProduct()}
+        skipLabel="Συνέχεια χωρίς μπροστινή όψη"
       />
     </main>
   );

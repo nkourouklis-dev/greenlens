@@ -38,20 +38,12 @@ test("a caution that repeats the claim is dropped, an E-number stays", () => {
   assert.equal(summary.highlights[0], "Χωρίς συντηρητικά, χρωστικές και πρόσθετα");
 });
 
-test("a gluten-free claim is detected and lifts only gluten out of the notice", async () => {
-  const { buildAllergenNotice, withoutClaimedFreeGroups } = await import("./allergens");
-
-  assert.equal(detectLabelClaims([FRONT]).noGluten, true);
-  assert.equal(detectLabelClaims(["Συστατικά: αλεύρι σίτου"]).noGluten, false);
-
-  const notice = buildAllergenNotice(["Φυτική Ίνα Βρώμης", "Γάλα"]);
-
+test("a gluten-free claim must not hide a cereal warning", async () => {
+  const { labelWarnings } = await import("./labelSafety");
+  const { notice, claims } = labelWarnings("Φυτική Ίνα Βρώμης, Γάλα", [FRONT], false);
   assert.deepEqual(notice?.keys, ["gluten", "milk"]);
-  assert.deepEqual(withoutClaimedFreeGroups(notice, ["gluten"])?.keys, ["milk"]);
-  assert.equal(
-    withoutClaimedFreeGroups(buildAllergenNotice(["Φυτική Ίνα Βρώμης"]), ["gluten"]),
-    null,
-  );
+  assert.equal(notice?.conflict, true);
+  assert.equal(claims.noGluten, false);
 });
 
 test("claims stored by a scan reach the assistant's draft", async () => {

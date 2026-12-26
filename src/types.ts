@@ -227,6 +227,9 @@ export interface IngredientInsight {
  * deduction — see worker/allergens.ts for the rule.
  */
 export interface AllergenNotice {
+  traceLabels?: string[];
+  cereals?: string[];
+  conflict?: boolean;
   keys: string[];
   labels: string[];
   headline: string;
@@ -402,6 +405,10 @@ export interface Product {
 }
 
 export interface ScanHistoryItem {
+  reviewed?: boolean;
+  privateScan?: boolean;
+  temporary?: boolean;
+  lastChecked?: string;
   id: string;
   barcode: string;
   status: ScanStatus;

@@ -57,6 +57,9 @@ function harness(offBody: unknown): Harness {
           return null;
         },
         async all() {
+          if (sql.includes("ik.penalty_points")) return { results: [
+            { alias: "unused", normalized_name: "unused", rule_severity: "caution", penalty_points: 1 },
+          ] };
           return { results: [] };
         },
         async raw() {
@@ -100,6 +103,7 @@ function harness(offBody: unknown): Harness {
 
   const env = {
     DB: db,
+    SCAN_LIMIT: { limit: async () => ({ success: true }) },
     AI: {
       async run() {
         calls.ai += 1;
@@ -193,7 +197,7 @@ test("a complete record is scored from OFF data with zero Azure or AI calls", as
 
     // The OFF text is not stored as if it were OCR output.
     assert.equal(
-      h.stored.some((entry) => /product_ocr/.test(entry.sql)),
+      h.stored.some((entry) => /product_ocr|product_versions|INTO products|UPDATE products/i.test(entry.sql)),
       false,
     );
   } finally {
@@ -256,4 +260,28 @@ test("a bad barcode is rejected", async () => {
   } finally {
     h.restore();
   }
+});
+
+test("a private analysis keeps traces separate without contributing any catalogue row", async () => {
+  const h = harness(OFF_PRODUCT);
+  try {
+    const response = await call(h, "/api/analysis/run", {
+      method: "POST",
+      body: JSON.stringify({
+        barcode: BARCODE, productId: "private", productType: "food",
+        categoryOverride: "ingredients", ocrLabelType: "ingredients", ocrConfidence: 0.99,
+        normalizedIngredients: [],
+        confirmedIngredientText: "Συστατικά: " + OFF_PRODUCT.product.ingredients_text_el +
+          ". Περιέχει σόγια. Μπορεί να περιέχει ίχνη γάλακτος.",
+      }),
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(typeof data.score.score, "number");
+    assert.ok(data.allergenNotice.labels.includes("Σόγια"));
+    assert.deepEqual(data.allergenNotice.traceLabels, ["Γαλακτοκομικά"]);
+    assert.ok(!data.allergenNotice.labels.includes("Γαλακτοκομικά"));
+    assert.deepEqual(h.stored.filter(entry =>
+      /product_ocr|product_versions|product_photos|INTO products|UPDATE products|scan_failures/i.test(entry.sql)), []);
+  } finally { h.restore(); }
 });

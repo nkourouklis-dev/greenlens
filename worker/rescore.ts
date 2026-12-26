@@ -1,3 +1,4 @@
+import { separateTraces } from "./labelSafety";
 /**
  * Re-scoring of an already-analyzed product, without re-running OCR or the
  * model.
@@ -23,6 +24,7 @@ import {
 } from "./ingredientInsights";
 import {
   loadScoringRules,
+  productRules,
   matchScoringRules,
   type RuleMatch,
 } from "./ingredientRules";
@@ -206,9 +208,9 @@ export async function rescoreIngredientsResult(
   // the same row scored the raw text and missed it — the same product at 71
   // from the scanner and 79 from the PIM. It also matters for text an admin
   // pastes in by hand, which arrives with whatever line breaks it had.
-  const cleanedText = cleanIngredientText(sourceText);
+  const cleanedText = cleanIngredientText(separateTraces(sourceText).ingredients);
 
-  const ruleMatches = matchScoringRules(cleanedText, ruleSet);
+  const ruleMatches = productRules(matchScoringRules(cleanedText, ruleSet), result.productType);
 
   const score = scoreInterpretation(
     cleanedText,
@@ -283,9 +285,9 @@ export async function rescoreFoodIngredients(
 ): Promise<RescoreOutcome & { score: FoodWorkerScore }> {
   const ruleSet = await loadScoringRules(db);
 
-  const cleanedText = cleanIngredientText(sourceText);
+  const cleanedText = cleanIngredientText(separateTraces(sourceText).ingredients);
 
-  const ruleMatches = matchScoringRules(cleanedText, ruleSet);
+  const ruleMatches = productRules(matchScoringRules(cleanedText, ruleSet), result.productType);
 
   const graded = evaluateNutrition(evidence, null).evaluation !== null;
 
@@ -548,7 +550,7 @@ export async function rescoreChemicalResult(
   executiveSummary: ExecutiveSummary;
   sourceText: string;
 }> {
-  const cleanedText = cleanIngredientText(sourceText);
+  const cleanedText = cleanIngredientText(separateTraces(sourceText).ingredients);
 
   const ruleSet = await loadScoringRules(db);
 

@@ -1,6 +1,6 @@
+import { scoringVersion } from "../../worker/scoringVersion";
 import {
   Camera,
-  Flag,
   RefreshCw,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,10 +10,9 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import { supportEmail } from "../config";
-import { getHistoryItem } from "../services/historyService";
+import ReportProduct from "../components/ReportProduct";
+import { getHistoryItem, updateHistoryItem } from "../services/historyService";
 import { refreshFromCatalogue } from "../services/catalogueRefresh";
-import { requestProductRescore } from "../services/analysisClient";
 import {
   deriveAllergenNotice,
   deriveExecutiveSummary,
@@ -54,10 +53,6 @@ const sectionTitleByCategory: Record<ContentCategory, string> = {
   unknown: "",
 };
 
-// Products already recomputed on opening in this session, so a table the
-// reader still cannot use is not retried every time the page is revisited.
-const autoRescored = new Set<string>();
-
 const NUTRITION_UNUSED_CODES = new Set([
   "nutrition_not_considered",
   "partial_no_nutrition",
@@ -72,14 +67,15 @@ export default function Product() {
 
   // Bumped when the saved copy was replaced by the catalogue's newer one.
   const [, setRefreshed] = useState(0);
-  const [isRescoring, setIsRescoring] = useState(false);
+  const [nameError, setNameError] = useState(false);
+  const [staleId, setStaleId] = useState("");
 
   const item = getHistoryItem(id);
 
   // What this phone saved is the result at the time of the scan. The shared
   // catalogue may have moved since (new scoring, corrected list, nutrition
   // found), so opening a product checks it and shows the current answer.
-  const savedItem = getHistoryItem(id);
+  const savedItem = item;
   const savedBarcode = savedItem?.barcode;
   const savedRunning = savedItem?.analysisState;
 
@@ -92,64 +88,22 @@ export default function Product() {
 
     let cancelled = false;
 
-    void refreshFromCatalogue(current).then((updated) => {
+    void refreshFromCatalogue(current, () => !cancelled).then((updated) => {
       if (updated && !cancelled) {
         setRefreshed((count) => count + 1);
+        setStaleId("");
       }
-    });
+    }).catch(() => { if (!cancelled) setStaleId(id); });
 
     return () => {
       cancelled = true;
     };
   }, [id, savedBarcode, savedRunning]);
 
-  // A score that says the nutrition table went unused is recomputed from the
-  // text on file, once per visit, without being asked: a reader fix or a
-  // photo added since may well have changed the answer, and the user should
-  // not have to know a button exists. Quiet when nothing changes.
   const needsNutritionRescore =
     savedItem?.analysis?.score?.notices?.some((notice) =>
       NUTRITION_UNUSED_CODES.has(notice.code),
     ) === true;
-
-  useEffect(() => {
-    if (
-      !savedBarcode ||
-      savedRunning ||
-      !needsNutritionRescore ||
-      autoRescored.has(savedBarcode)
-    ) {
-      return;
-    }
-
-    autoRescored.add(savedBarcode);
-    void rescoreNow();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, savedBarcode, savedRunning, needsNutritionRescore]);
-
-  async function rescoreNow() {
-    const current = getHistoryItem(id);
-
-    if (!current?.barcode || isRescoring) {
-      return;
-    }
-
-    setIsRescoring(true);
-
-    try {
-      if ((await requestProductRescore(current.barcode)) === true) {
-        const latest = getHistoryItem(id);
-
-        if (latest) {
-          await refreshFromCatalogue(latest);
-        }
-
-        setRefreshed((count) => count + 1);
-      }
-    } finally {
-      setIsRescoring(false);
-    }
-  }
 
   if (!item) {
     return (
@@ -223,22 +177,47 @@ export default function Product() {
             <img
               src={photoSource}
               alt="Φωτογραφία προϊόντος"
-              className="h-28 w-24 shrink-0 rounded-2xl border border-line-subtle bg-white object-contain p-1 shadow-md"
+              className="h-20 w-20 shrink-0 rounded-2xl border border-line-subtle bg-white object-contain p-1 shadow-md"
             />
           )}
 
           <div className="min-w-0 flex-1">
-            <h1 className="line-clamp-3 text-2xl font-extrabold leading-tight tracking-tight">
+            <h1 className="line-clamp-3 break-words text-xl font-extrabold leading-tight tracking-tight">
               {nameWithoutBrand || fullName || "Νέο προϊόν"}
             </h1>
 
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1 break-words text-[13px] text-ink-faint">
               {[brand, categoryChip, item.barcode].filter(Boolean).join(" · ")}
             </p>
+            {record && (
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-surface px-2 py-1 text-xs font-semibold text-ink-muted ring-1 ring-line-subtle">
+                <span className={item.reviewed ? "h-2 w-2 rounded-full bg-emerald-500" : "h-2 w-2 rounded-full bg-amber-500"} />
+                {item.reviewed ? "Έλεγχος από συντάκτη" : item.privateScan ? "Δική σου σάρωση" : item.dataSource === "off" ? "Open Food Facts" : "Χωρίς επιβεβαίωση"}
+              </span>
+            )}
           </div>
         </div>
 
         <div className="space-y-4 px-4 pt-4">
+        {item.privateScan && !fullName && !item.temporary && record && (
+          <form className="rounded-2xl bg-surface p-3" onSubmit={event => {
+            event.preventDefault();
+            const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+            const saved = !!name && updateHistoryItem(id, { productName: name });
+            setNameError(!saved);
+            if (saved) setRefreshed(count => count + 1);
+          }}>
+            <label htmlFor="private-name" className="text-sm font-bold">Όνομα στο ιστορικό σου (προαιρετικό)</label>
+            <div className="mt-2 flex gap-2">
+              <input id="private-name" name="name" required maxLength={100} placeholder="π.χ. Μπάρα βρώμης" className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-canvas px-2 text-base" />
+              <button className="rounded-full bg-accent px-3 text-sm font-bold text-on-accent">Αποθήκευση</button>
+            </div>
+            {nameError && <p role="alert" className="text-sm text-red-100">Το όνομα δεν αποθηκεύτηκε.</p>}
+          </form>
+        )}
+        {score.score !== null && score.scoringVersion !== scoringVersion && <p className="rounded-2xl bg-amber-950 p-3 text-sm text-amber-100">Παλαιότερη μέθοδος βαθμολόγησης. Ο βαθμός μπορεί να αλλάξει στον επανέλεγχο.</p>}
+        {item.temporary && <p role="status" className="rounded-2xl bg-amber-950 p-3 text-sm text-amber-100">Το αποτέλεσμα είναι προσωρινό. Δεν υπήρχε χώρος στο ιστορικό.</p>}
+        {staleId === id && <p role="status" className="rounded-2xl bg-amber-950 p-3 text-sm text-amber-100">Δεν έγινε ενημέρωση. Βλέπεις αποθηκευμένα στοιχεία{item.lastChecked ? " από " + new Date(item.lastChecked).toLocaleDateString("el-GR") : ""}.</p>}
         {!record && item.analysisState === "running" ? (
           <section
             role="status"
@@ -296,8 +275,6 @@ export default function Product() {
                 `/ingredients-photo?barcode=${encodeURIComponent(item.barcode)}`,
               )
             }
-            onRescore={() => void rescoreNow()}
-            isRescoring={isRescoring}
             onAddMissingPhoto={() =>
               navigate(
                 `/ingredients-photo?barcode=${encodeURIComponent(item.barcode)}&mergeInto=${encodeURIComponent(id)}${needsNutritionRescore ? "&for=nutrition" : ""}`,
@@ -316,79 +293,23 @@ export default function Product() {
           />
         )}
 
-        <ShareScanButton
-          productName={item.productName}
-          barcode={item.barcode}
-          score={item.analysis?.score?.score}
-          band={score.score != null ? score.band : null}
-          category={categoryChip}
-          // The reviewed catalogue copy (same text as the "Με μια ματιά"
-          // card and the admin editor) is the source of truth; only a
-          // record saved before executiveSummary existed falls back to the
-          // raw per-scan AI fields.
-          summary={
-            record?.executiveSummary?.overallVerdict ||
-            (category === "nutrition"
-              ? record?.nutritionAnalysis?.structured.summary
-              : category === "chemical_composition"
-                ? record?.chemicalAnalysis?.structured.summary
-                : record?.structured?.summary)
-          }
-          positives={
-            record?.executiveSummary?.highlights?.length
-              ? record.executiveSummary.highlights
-              : category === "nutrition"
-                ? record?.nutritionAnalysis?.structured.positives
-                : category === "chemical_composition"
-                  ? record?.chemicalAnalysis?.structured.positives
-                  : record?.structured?.positives
-          }
-          attentionItems={
-            record?.executiveSummary?.watchOutFor?.length
-              ? record.executiveSummary.watchOutFor
-              : category === "nutrition"
-                ? record?.nutritionAnalysis?.structured.attentionItems
-                : category === "chemical_composition"
-                  ? record?.chemicalAnalysis?.structured.attentionItems
-                  : record?.structured?.attentionItems
-          }
-          allergens={
-            record?.allergenNotice?.labels ??
-            (category === "ingredients"
-              ? record?.structured?.potentialAllergens
-              : undefined)
-          }
-        />
+        {record && score.score != null && score.scoringVersion === scoringVersion && (
+          <ShareScanButton
+            productName={item.productName}
+            barcode={item.barcode}
+            score={score.score}
+            band={score.band}
+            category={categoryChip}
+            allergens={record.allergenNotice?.labels}
+            cereals={record.allergenNotice?.cereals}
+            traces={record.allergenNotice?.traceLabels}
+            conflict={record.allergenNotice?.conflict}
+            partial={score.notices?.some(n => n.code.startsWith("partial_") || n.code.endsWith("_not_considered"))}
+            reviewed={item.reviewed}
+          />
+        )}
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => navigate("/scan")}
-            className="h-12 rounded-full border border-slate-700 font-semibold"
-          >
-            Νέα σάρωση
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate("/history")}
-            className="h-12 rounded-full border border-slate-700 font-semibold"
-          >
-            Ιστορικό
-          </button>
-        </div>
-
-        <a
-          href={`mailto:${supportEmail}?subject=${encodeURIComponent(
-            `GreenLens: διόρθωση για ${item.barcode}`,
-          )}&body=${encodeURIComponent(
-            `Προϊόν: ${item.productName ?? "χωρίς όνομα"}\nBarcode: ${item.barcode}\n\nΤι δεν είναι σωστό:\n`,
-          )}`}
-          className="flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-accent-soft"
-        >
-          <Flag size={16} aria-hidden />
-          Κάτι δεν είναι σωστό; Πες το μας
-        </a>
+        {record && <ReportProduct key={item.id} barcode={item.barcode} score={score.score} version={score.scoringVersion} />}
 
         <p className="pb-3 text-xs leading-5 text-slate-500">
           Η ανάλυση είναι ενημερωτική και δεν
@@ -411,8 +332,6 @@ function Result(props: {
   score: ScoreBreakdown;
   onRetakePhoto: () => void;
   onAddMissingPhoto: () => void;
-  onRescore: () => void;
-  isRescoring: boolean;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -449,9 +368,11 @@ function Result(props: {
   if (isInsufficientData) {
     return (
       <section className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4">
+        <p className="mb-1 font-bold text-amber-100">Χωρίς βαθμολογία</p>
         <p className="text-sm leading-6 text-amber-50">
           {props.score.insufficientDataReasons.join(" ")}
         </p>
+        <AllergenNoticeCard notice={props.record.allergenNotice ?? null} cosmetic={props.record.productType === "cosmetic"} />
 
         <button
           type="button"
@@ -575,26 +496,10 @@ function Result(props: {
 
   const groupOrder: IngredientRating[] = ["caution", "good", "neutral"];
 
-  // The counts under the score come from the worker's own severity split
-  // when it sent one; a scan without it (nutrition-only, older records)
-  // falls back to the ratings, where "caution" is the only flagged tier.
-  const severityTotal =
-    executiveSummary.safeIngredients +
-    executiveSummary.cautionIngredients +
-    executiveSummary.highImpactIngredients;
-
-  const counts =
-    severityTotal > 0
-      ? {
-          clean: executiveSummary.safeIngredients,
-          caution: executiveSummary.cautionIngredients,
-          flagged: executiveSummary.highImpactIngredients,
-        }
-      : {
-          clean: groups.good.length + groups.neutral.length,
-          caution: groups.caution.length,
-          flagged: 0,
-        };
+  const counts = {
+    clean: groups.good.length + groups.neutral.length,
+    caution: groups.caution.length,
+  };
 
   const groupTitle: Record<IngredientRating, string> = {
     caution: "Χρειάζονται προσοχή",
@@ -606,15 +511,18 @@ function Result(props: {
     <>
       <ScoreSummaryCard
         score={props.score}
-        bars={subScoresFor(props.score, ingredientInsights)}
+        bars={subScoresFor(props.score)}
+        warnings={<AllergenNoticeCard notice={allergenNotice} cosmetic={props.record.productType === "cosmetic"} />}
         counts={counts}
         analysedCount={itemCount}
         partialNote={
           props.score.notices?.some(
             (notice) => notice.code === "partial_no_nutrition",
           )
-            ? "Μερική βαθμολογία, έως 65: λείπει ο διατροφικός πίνακας"
-            : null
+            ? "Μερική βαθμολογία έως 65 • Χωρίς πλήρη πίνακα"
+            : props.score.notices?.some(n => n.code === "partial_no_ingredients" || n.code === "ingredients_not_considered")
+              ? "Μόνο διατροφικά στοιχεία"
+              : null
         }
         detailsOpen={detailsOpen}
         onToggleDetails={() => setDetailsOpen((open) => !open)}
@@ -627,9 +535,11 @@ function Result(props: {
             insights={category === "ingredients" ? ingredientInsights : []}
           />
 
-          <ExecutiveSummaryCard summary={executiveSummary} />
+          {props.score.scoringVersion === scoringVersion && (
+            <ExecutiveSummaryCard summary={executiveSummary} />
+          )}
 
-          {summary && (
+          {summary && props.score.scoringVersion === scoringVersion && (
             <section className="rounded-3xl border border-slate-800 bg-slate-900 shadow-sm p-4">
               <h2 className="font-bold">Περίληψη</h2>
 
@@ -644,15 +554,12 @@ function Result(props: {
       <ScoreNoticesCard
         notices={props.score.notices}
         onAddPhoto={props.onAddMissingPhoto}
-        onRescore={props.onRescore}
-        isRescoring={props.isRescoring}
       />
 
-      <AllergenNoticeCard notice={allergenNotice} />
 
       <NutritionFactsTable evaluation={props.score.nutritionEvaluation} />
 
-      <section>
+      {itemCount > 0 && <section>
         <div className="flex items-baseline justify-between px-1">
           <h2 className="font-bold">
             {sectionTitleByCategory[category]}
@@ -696,7 +603,7 @@ function Result(props: {
             </SectionDrawer>
           );
         })}
-      </section>
+      </section>}
     </>
   );
 }

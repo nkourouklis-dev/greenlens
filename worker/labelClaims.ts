@@ -33,10 +33,17 @@ const NO_PRESERVATIVES =
 const CLAIM_WINDOW = 70;
 
 const GLUTEN_FREE =
-  /(?:χωρισ|ωρισ)\s+γλουτεν|gluten[- ]?free|without gluten|free from gluten|free of gluten|αδεν γλουτεν/u;
+  /χωρισ\s+γλουτεν|gluten[- ]?free|without gluten|free from gluten|free of gluten/u;
 
 const LACTOSE_FREE =
-  /(?:χωρισ|ωρισ)\s+λακτοζ|lactose[- ]?free|without lactose|free from lactose|χωρισ λακτοζη/u;
+  /χωρισ\s+λακτοζ|lactose[- ]?free|without lactose|free from lactose/u;
+
+const NEGATION = /(?:\b(?:not|isn't|isn’t|never|non|no)\b|δεν|οχι|μη)(?:[\s-]+\p{L}+){0,4}[\s-]*$/u;
+
+function clearClaim(text: string, pattern: RegExp) {
+  const match = pattern.exec(text);
+  return !!match && !NEGATION.test(text.slice(0, match.index));
+}
 
 export interface LabelClaims {
   vegan: boolean;
@@ -62,26 +69,26 @@ export function detectLabelClaims(texts: string[]): LabelClaims {
   for (const raw of texts) {
     const text = fold(raw);
 
-    if (GLUTEN_FREE.test(text)) {
+    if (clearClaim(text, GLUTEN_FREE)) {
       claims.noGluten = true;
     }
 
     // "Vegetarian" is not "vegan": only the word itself counts.
-    if (/(?<![a-z])vegan(?![a-z])|βιγκαν/u.test(text)) {
+    if (clearClaim(text, /(?<![a-z])vegan(?![a-z])|βιγκαν/u)) {
       claims.vegan = true;
     }
 
-    if (LACTOSE_FREE.test(text)) {
+    if (clearClaim(text, LACTOSE_FREE)) {
       claims.noLactose = true;
     }
 
-    if (NO_ADDED_SUGAR.test(text)) {
+    if (clearClaim(text, NO_ADDED_SUGAR)) {
       claims.noAddedSugar = true;
     }
 
     const match = NO_PRESERVATIVES.exec(text);
 
-    if (match) {
+    if (match && clearClaim(text, NO_PRESERVATIVES)) {
       claims.noPreservatives = true;
 
       // The list of things the pack does without runs on from the

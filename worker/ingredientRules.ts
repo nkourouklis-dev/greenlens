@@ -124,55 +124,43 @@ function isLetterOrDigit(char: string): boolean {
 export async function loadScoringRules(
   db: D1Like,
 ): Promise<RuleSet> {
-  try {
-    const rows = await db
-      .prepare(
-        `SELECT ia.alias, ik.normalized_name, ik.rule_severity, ik.penalty_points, ik.bulk_weighted, ik.rule_group, ik.short_description, ik.concerns
-         FROM ingredient_aliases ia
-         JOIN ingredient_knowledge ik ON ik.normalized_name = ia.normalized_name
-         WHERE ik.penalty_points > 0`,
-      )
-      .all<RuleRow>();
+  const rows = await db
+    .prepare(
+      `SELECT ia.alias, ik.normalized_name, ik.rule_severity, ik.penalty_points, ik.bulk_weighted, ik.rule_group, ik.short_description, ik.concerns
+       FROM ingredient_aliases ia
+       JOIN ingredient_knowledge ik ON ik.normalized_name = ia.normalized_name
+       WHERE ik.penalty_points > 0`,
+    )
+    .all<RuleRow>();
 
-    const aliases: RuleSet["aliases"] = [];
+  const aliases: RuleSet["aliases"] = [];
 
-    for (const row of rows.results ?? []) {
-      if (!isRuleSeverity(row.rule_severity)) {
-        continue;
-      }
-
-      aliases.push({
-        alias: row.alias.trim().toLowerCase(),
-        rule: {
-          normalizedName: row.normalized_name,
-          severity: row.rule_severity,
-          penaltyPoints: row.penalty_points,
-          bulkWeighted: row.bulk_weighted === 1,
-          ruleGroup: row.rule_group,
-          shortDescription: row.short_description,
-          concerns: parseConcerns(row.concerns),
-        },
-      });
+  for (const row of rows.results ?? []) {
+    if (!isRuleSeverity(row.rule_severity)) {
+      continue;
     }
 
-    aliases.sort(
-      (left, right) =>
-        right.alias.length - left.alias.length,
-    );
-
-    return { aliases };
-  } catch (error) {
-    // Same degradation as the knowledge lookup: no rules means the score
-    // falls back to the model's own severities rather than failing the scan.
-    console.error("ingredient_rules_load_failed", {
-      message:
-        error instanceof Error
-          ? error.message
-          : String(error),
+    aliases.push({
+      alias: row.alias.trim().toLowerCase(),
+      rule: {
+        normalizedName: row.normalized_name,
+        severity: row.rule_severity,
+        penaltyPoints: row.penalty_points,
+        bulkWeighted: row.bulk_weighted === 1,
+        ruleGroup: row.rule_group,
+        shortDescription: row.short_description,
+        concerns: parseConcerns(row.concerns),
+      },
     });
-
-    return { aliases: [] };
   }
+
+  aliases.sort(
+    (left, right) =>
+      right.alias.length - left.alias.length,
+  );
+
+  if (!aliases.length) throw new Error("No scoring rules available");
+  return { aliases };
 }
 
 /**
@@ -490,4 +478,11 @@ export function matchScoringRules(
     (left, right) =>
       right.weightedPoints - left.weightedPoints,
   );
+}
+
+// Dietary intake adjustments have no meaning for topical products.
+export function productRules(matches: RuleMatch[], type: string): RuleMatch[] {
+  return type === "cosmetic"
+    ? matches.filter(({ rule }) => !["salt", "added_sugar"].includes(rule.ruleGroup ?? ""))
+    : matches;
 }

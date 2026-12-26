@@ -12,11 +12,9 @@ import {
   compressImageForStorage,
   prepareImageForOcr,
   updateHistoryItem,
+  getHistoryItem,
 } from "../services/historyService";
 import { extractOcr } from "../services/ocrClient";
-import { extractIngredientText } from "../../worker/ingredientText";
-import { inspectNutritionPanel } from "../../worker/nutritionPanel";
-
 export default function IngredientsPhoto() {
   const [searchParams] =
     useSearchParams();
@@ -66,6 +64,7 @@ export default function IngredientsPhoto() {
         ocrImage,
         barcode,
         productId,
+        wantsNutrition ? "nutrition" : undefined,
       );
 
       // The photo that completes an existing analysis goes straight into it:
@@ -73,47 +72,28 @@ export default function IngredientsPhoto() {
       // around an ingredient list this photo usually is not. The analysis
       // page that follows is the confirmation — it shows the new score.
       if (mergeInto) {
-        updateHistoryItem(mergeInto, {
+        const current = getHistoryItem(mergeInto);
+        const previous = current?.userCorrectedText || current?.ocrRawText;
+        if (!current || !updateHistoryItem(mergeInto, {
+          privateScan: true,
+          reviewed: false,
+          dataSource: undefined,
+          extraLabelTexts: [...new Set([previous, ...(current.extraLabelTexts ?? [])].filter((t): t is string => !!t))].slice(0, 3),
           ocrRawText: result.rawText,
           userCorrectedText: result.rawText,
           ocrConfidence: result.confidence,
           ocrLabelType: result.labelType,
           categoryOverride: undefined,
-          mergeWithStored: true,
-        });
+          mergeWithStored: !previous && !current.privateScan,
+        })) throw new Error("Δεν αποθηκεύτηκε η νέα φωτογραφία. Έλεγξε τον χώρο στη συσκευή.");
 
         navigate(`/product/${encodeURIComponent(mergeInto)}/analysis`);
 
         return;
       }
 
-      const extracted = extractIngredientText(
-        result.rawText,
-        result.confidence,
-      );
-
-      saveOcrDraft(productId, {
-        barcode,
-        image: storageImage,
-        result: {
-          ...result,
-          // A merge photo is kept whole: it is usually the nutrition table,
-          // and cutting it down to an ingredient list would drop exactly
-          // the part it was taken for.
-          //
-          // Likewise a photo that carries the nutrition table beside the
-          // list: cutting it down to the list threw the table away, so a
-          // scan from the phone never counted it.
-          rawText:
-            !mergeInto &&
-            !inspectNutritionPanel(result.rawText).tableDetected &&
-            extracted.ingredientText &&
-            extracted.isValid
-              ? extracted.ingredientText
-              : result.rawText,
-        },
-        ...(mergeInto ? { mergeInto } : {}),
-      });
+      // Preserve precautionary statements and claims outside the ingredient block.
+      saveOcrDraft(productId, { barcode, image: storageImage, result });
 
       navigate(
         `/ingredients-review/${productId}`,

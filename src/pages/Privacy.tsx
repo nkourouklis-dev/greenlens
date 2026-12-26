@@ -1,13 +1,12 @@
+import { useState } from "react";
+import { hasPhotoConsent, revokePhotoConsent } from "../services/photoConsent";
 import FlowHeader from "../components/FlowHeader";
 import InfoSection from "../components/InfoSection";
 import { supportEmail } from "../config";
 
-/**
- * What happens to a scan, in plain words. It describes the code as it is:
- * storage in worker/index.ts (storeScanPhoto, ocrLog), readers in azureOcr.ts
- * and identify.ts. Whoever changes one of those changes this page too.
- */
 export default function Privacy() {
+  const [consented, setConsented] = useState(hasPhotoConsent);
+  const [failed, setFailed] = useState(false);
   return (
     <main className="bg-canvas px-4 text-ink">
       <FlowHeader
@@ -21,8 +20,7 @@ export default function Privacy() {
             <li>Δεν ζητάμε όνομα, email ή τηλέφωνο.</li>
             <li>Το ιστορικό σου μένει μόνο στη συσκευή σου.</li>
             <li>
-              Οι φωτογραφίες συσκευασίας στέλνονται σε εμάς και γίνονται μέρος
-              του κοινού καταλόγου.
+              Οι νέες φωτογραφίες σου αποστέλλονται για ανάλυση και δεν δημοσιεύονται στον κατάλογο.
             </li>
           </ul>
         </InfoSection>
@@ -43,15 +41,10 @@ export default function Privacy() {
               Vision (κέντρο δεδομένων στη Σουηδία).
             </li>
             <li>
-              Η μπροστινή όψη αναγνωρίζεται με μοντέλα AI της Cloudflare.
+              Η Cloudflare AI αναγνωρίζει την μπροστινή όψη και μπορεί να επεξεργαστεί το κείμενο και τη φωτογραφία του διατροφικού πίνακα όταν η πρώτη ανάγνωση αποτύχει.
             </li>
             <li>
-              Η φωτογραφία, το κείμενο και το αποτέλεσμα αποθηκεύονται στη
-              Cloudflare με βάση το barcode, όχι με βάση εσένα.
-            </li>
-            <li>
-              Όποιος σαρώσει το ίδιο προϊόν μπορεί να δει τη φωτογραφία και το
-              αποτέλεσμα.
+              Το GreenLens δεν κρατά τις νέες φωτογραφίες των χρηστών στην αποθήκη του καταλόγου. Η εφαρμογή κρατά αντίγραφα στη συσκευή μαζί με το ιστορικό. Σβήνονται από το Ιστορικό.
             </li>
           </ul>
           <p>
@@ -60,6 +53,18 @@ export default function Privacy() {
           </p>
         </InfoSection>
 
+        <InfoSection title="Άδεια αποστολής φωτογραφιών">
+          <p role="status">{consented ? "Έχεις επιτρέψει την επεξεργασία φωτογραφιών σε αυτή τη συσκευή." : "Θα ζητήσουμε άδεια πριν από την επόμενη φωτογραφία."}</p>
+          {consented && <button type="button" className="mt-2 min-h-11 rounded-xl border border-line px-4 font-semibold text-ink" onClick={() => {
+            const ok = revokePhotoConsent();
+            setFailed(!ok);
+            if (ok) setConsented(false);
+          }}>Ανάκληση άδειας</button>}
+          {failed && <p role="alert">Η αλλαγή δεν αποθηκεύτηκε. Έλεγξε τις ρυθμίσεις αποθήκευσης.</p>}
+        </InfoSection>
+        <InfoSection title="Αναφορά λάθους">
+          <p>Αν αναφέρεις λάθος, κρατάμε το barcode, την αιτία, τον βαθμό, την έκδοση της μεθόδου και την ώρα μέχρι να κλείσει η αναφορά. Δεν επισυνάπτεται φωτογραφία.</p>
+        </InfoSection>
         <InfoSection title="Τεχνικά αρχεία">
           <p>
             Ο διακομιστής κρατά τεχνικές εγγραφές (ώρα, barcode, σφάλματα) για

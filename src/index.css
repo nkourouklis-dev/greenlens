@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Shared dark-theme design tokens for the scanning flow. Every screen from
+ * Shared design tokens for the scanning flow. Every screen from
  * Scan through Product should read colors from here instead of hardcoding
  * Tailwind palette classes, so the whole flow stays visually consistent.
  */
@@ -109,7 +109,7 @@ label {
 
 main { padding-bottom: var(--nav-clearance); }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--color-accent-strong); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
 /* Scan line sweeping inside the full-screen camera's framing guide
    (PhotoCapture.tsx). Stilled by the reduced-motion rule above. */
 @keyframes gl-scan-sweep {
@@ -145,3 +145,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .gl-fade-up { animation: gl-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .gl-drift { animation: gl-drift 12s ease-in-out infinite; }
 .gl-pulse-ring { animation: gl-pulse-ring 2.2s ease-out infinite; }
+
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 3px solid #197c64;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px white;
+}
+:root { scroll-padding-bottom: calc(var(--nav-clearance) + 1rem); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

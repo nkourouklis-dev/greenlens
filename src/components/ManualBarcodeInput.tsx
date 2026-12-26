@@ -55,7 +55,7 @@ export default function ManualBarcodeInput({
         </p>
       )}
 
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex gap-2 max-[380px]:flex-col">
         <input
           id="manual-barcode"
           type="text"
@@ -73,8 +73,8 @@ export default function ManualBarcodeInput({
           onKeyDown={(event) => {
             if (event.key === "Enter") submit();
           }}
-          placeholder="π.χ. 5201234567890"
-          className="h-12 min-w-0 flex-1 rounded-xl border border-line bg-canvas px-3 text-base text-ink outline-none transition placeholder:text-ink-faintest focus:border-accent focus:ring-2 focus:ring-accent/20"
+          placeholder="π.χ. 5214001318360"
+          className="h-12 min-w-0 flex-1 max-[380px]:flex-none rounded-xl border border-line bg-canvas px-3 text-base text-ink outline-none transition placeholder:text-ink-faintest focus:border-accent focus:ring-2 focus:ring-accent/20"
         />
 
         <button

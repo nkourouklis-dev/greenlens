@@ -12,6 +12,7 @@ import {
   parseAnalysis,
   type WorkerAnalysisResult,
 } from "./analysis";
+import { parseReport, type ProductReport } from "./productReports";
 import { isAllowedOrigin } from "./cors";
 import {
   listScanFailures,
@@ -21,7 +22,8 @@ import {
 import {
   findBudgetBreach,
   readUsageReport,
-  recordUsage,
+  reserveCall,
+  type BillableService,
   resolveBudgets,
   type UsageReport,
 } from "./usage";
@@ -29,7 +31,6 @@ import {
   classifyAllergenFindings,
   withoutAllergenOnlyItems,
   withoutContradictedFreeFromClaims,
-  withoutClaimedFreeGroups,
   type AllergenNotice,
 } from "./allergens";
 import {
@@ -47,6 +48,7 @@ import {
 import { type D1Like } from "./ingredientKnowledge";
 import {
   loadScoringRules,
+  productRules,
   matchScoringRules,
 } from "./ingredientRules";
 import {
@@ -60,7 +62,6 @@ import {
   insertProductPhoto,
   deleteProductPhoto,
   listProductPhotos,
-  pruneUserPhotos,
   isPhotoType,
   type PhotoType,
   type ProductPhotoRow,
@@ -73,7 +74,6 @@ import {
   validateVerifiedAnalysisResult,
   normalizeProductName,
   updateProductName,
-  fillMissingProductName,
   fillMissingProductBrand,
   applyAssistantDraftCopy,
   PRODUCT_NAME_MAX_LENGTH,
@@ -125,8 +125,6 @@ import {
 import {
   applyClaims,
   claimsFromStored,
-  detectLabelClaims,
-  withLabelClaims,
 } from "./labelClaims";
 import {
   evaluateNutrition,
@@ -152,6 +150,7 @@ import {
   cleanIngredientText,
   extractIngredientText,
 } from "./ingredientText";
+import { labelWarnings, reconcileWarnings, separateTraces, outsideScope, invalidResultReason, chemicalMessage, unsupportedMessage } from "./labelSafety";
 import { detectProductType } from "./productType";
 import { buildDeterministicAnalysis } from "./deterministicAnalysis";
 import {
@@ -189,19 +188,12 @@ import {
   type NutritionInsight,
 } from "./nutritionInsights";
 import {
-  extractChemicalComposition,
-} from "./chemicalExtraction";
-import {
   parseChemicalAnalysis,
   type WorkerChemicalResult,
 } from "./chemicalAnalysis";
 import {
-  scoreChemicalComposition,
-} from "./chemicalScoring";
-import {
   buildChemicalInsights,
   buildChemicalExecutiveSummary,
-  refineChemicalPositives,
   type ChemicalInsight,
 } from "./chemicalInsights";
 
@@ -300,6 +292,7 @@ type JsonBody =
       status: "ok";
       service: "greenlens-ocr";
     }
+  | { reports: ProductReport[] }
   | { failures: ScanFailureRow[] }
   | { usage: UsageReport }
   | {
@@ -316,6 +309,8 @@ type JsonBody =
   | { found: false }
   | {
       found: true;
+      brand: string | null;
+      reviewed: boolean;
       result: JsonBody;
       productName: string | null;
       photoUrl: string | null;
@@ -348,6 +343,10 @@ type JsonBody =
   | { version: ProductVersion }
   | { assistant: AssistantReply }
   | { success: true };
+
+function reserve(env: Env, service: BillableService) {
+  return reserveCall(env.DB, service, resolveBudgets(env as Env & UsageBudgetEnvironment));
+}
 
 export default {
   async fetch(
@@ -387,6 +386,27 @@ export default {
         origin,
         requestId,
       );
+    }
+
+    if (request.method === "POST" && ["/api/product/identify", "/api/ocr/extract", "/api/analysis/run", "/api/report"].includes(url.pathname)) {
+      try {
+        const { success } = await env.SCAN_LIMIT.limit({ key: request.headers.get("CF-Connecting-IP") ?? "local" });
+        if (!success) return error("Πολλές προσπάθειες. Περίμενε ένα λεπτό και δοκίμασε ξανά.", 429, origin, requestId);
+      } catch {
+        return error("Η υπηρεσία είναι προσωρινά εκτός λειτουργίας.", 503, origin, requestId);
+      }
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/report") {
+      const report = parseReport(await readJson(request));
+      if (!report) return error("Η αναφορά δεν είναι έγκυρη.", 400, origin, requestId);
+      try {
+        await env.DB.prepare("INSERT INTO product_reports (barcode, reason, score, version) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
+          .bind(report.barcode, report.reason, report.score, report.version).run();
+        return json({ success: true }, 200, origin, requestId);
+      } catch {
+        return error("Η αναφορά δεν αποθηκεύτηκε.", 503, origin, requestId);
+      }
     }
 
     // Every /api/admin/* route (the bulk in-store photo capture flow) is
@@ -463,21 +483,6 @@ export default {
       );
     }
 
-    // Recompute a product's score from the text already on file, for any
-    // user: pressed from the product page, and fired by it when the score
-    // says a nutrition table went unused. See runAdminRescoreProduct.
-    const rescorePublicBarcode = matchProductRescorePath(url.pathname);
-
-    if (request.method === "POST" && rescorePublicBarcode !== null) {
-      return runAdminRescoreProduct(
-        rescorePublicBarcode,
-        env,
-        origin,
-        requestId,
-        "public",
-      );
-    }
-
     // Public, unauthenticated read of a product's photo. Deliberately
     // separate from /api/admin/photos/file: that one is keyed on an R2
     // object key and gated by the admin secret, while this one takes a
@@ -531,28 +536,6 @@ function isChatPath(pathname: string): boolean {
     segments[3].length > 0 &&
     segments[4] === "chat"
   );
-}
-
-// Returns the barcode segment of /api/product/rescore/<barcode>, or null.
-function matchProductRescorePath(pathname: string): string | null {
-  const segments = pathname.split("/");
-
-  if (
-    segments.length !== 5 ||
-    segments[0] !== "" ||
-    segments[1] !== "api" ||
-    segments[2] !== "product" ||
-    segments[3] !== "rescore" ||
-    segments[4].length === 0
-  ) {
-    return null;
-  }
-
-  try {
-    return decodeURIComponent(segments[4]);
-  } catch {
-    return null;
-  }
 }
 
 // Returns the barcode segment of /api/product/cache/<barcode>, or null if
@@ -629,16 +612,7 @@ function matchProductPhotoPath(
   }
 }
 
-/**
- * Serves one photo for a barcode, preferring a front-of-pack shot and
- * falling back to the ingredient label — the packaging shot is what makes
- * a history row recognisable at a glance, and the label is better than a
- * blank square when that's all there is.
- *
- * Cached hard at the edge: a product photo for a barcode changes about as
- * often as the packaging does, and the app asks for it on every scan of a
- * known product.
- */
+// Only the administrator’s front photo is public.
 async function runProductPhoto(
   barcode: string,
   env: Env,
@@ -667,10 +641,7 @@ async function runProductPhoto(
     );
   }
 
-  const chosen =
-    photos.find((photo) => photo.photoType === "front") ??
-    photos.find((photo) => photo.photoType === "ingredients") ??
-    photos[0];
+  const chosen = photos.find(photo => photo.photoType === "front" && photo.uploadedBy === "admin_capture");
 
   if (!chosen) {
     return error(
@@ -695,7 +666,8 @@ async function runProductPhoto(
   const headers = new Headers({
     "content-type":
       object.httpMetadata?.contentType || "image/jpeg",
-    "cache-control": "public, max-age=86400",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
     "x-request-id": requestId,
   });
 
@@ -706,6 +678,36 @@ async function runProductPhoto(
   return new Response(object.body, { status: 200, headers });
 }
 
+// Only display data leaves the catalogue. Never replay raw label photos' text.
+function displayFields(raw: Record<string, unknown>) {
+  const view: Record<string, unknown> = {};
+  for (const key of ["contentCategory", "productType", "subtype", "summary", "positives",
+    "attentionItems", "potentialAllergens", "ingredientFindings", "nutritionFindings",
+    "insufficientDataReasons", "confidence", "score", "ingredientInsights", "nutritionInsights",
+    "executiveSummary", "allergenNotice", "dataSource"]) {
+    if (key in raw) view[key] = raw[key];
+  }
+  return view;
+}
+
+function catalogueResult(cached: import("./productCache").CachedProduct): JsonBody {
+  const raw = isRecord(cached.analysisResult) ? cached.analysisResult : {};
+  const view = displayFields(raw);
+  view.contentCategory ??= cached.category;
+  const source = typeof raw.sourceText === "string" ? raw.sourceText : "";
+  const texts = Array.isArray(raw.labelTexts) ? raw.labelTexts.filter((t): t is string => typeof t === "string") : [];
+  const score = isRecord(raw.score) ? raw.score : {};
+  const reason = invalidResultReason(cached.category, String(raw.productType ?? "unknown"),
+    [cached.productName, source, ...texts].join(" "), typeof score.score === "number" ? score.score : null,
+    !!score.nutritionEvaluation);
+  if (reason) view.score = insufficientScore([reason], 0);
+  if (cached.category === "ingredients" && source) {
+    const { notice } = labelWarnings(source, [source, ...texts], raw.productType === "cosmetic");
+    view.allergenNotice = reconcileWarnings(notice, raw.allergenNotice as import("./allergens").AllergenNotice | null);
+  }
+  return view as JsonBody;
+}
+
 async function runProductCacheLookup(
   barcode: string,
   url: URL,
@@ -713,10 +715,12 @@ async function runProductCacheLookup(
   origin: string | null,
   requestId: string,
 ): Promise<Response> {
-  const cached = await lookupCachedProduct(
-    env.DB,
-    barcode,
-  );
+  let cached;
+  try {
+    cached = await lookupCachedProduct(env.DB, barcode, true);
+  } catch {
+    return error("Ο κατάλογος δεν είναι διαθέσιμος. Δοκίμασε ξανά.", 503, origin, requestId);
+  }
 
   if (!cached) {
     return json(
@@ -727,7 +731,9 @@ async function runProductCacheLookup(
     );
   }
 
-  await incrementProductScanCount(env.DB, barcode);
+  if (url.searchParams.get("refresh") !== "1") {
+    await incrementProductScanCount(env.DB, barcode);
+  }
 
   console.log("product_cache_hit_via_lookup", {
     requestId,
@@ -744,12 +750,11 @@ async function runProductCacheLookup(
     ? `${url.origin}/api/product/photo/${encodeURIComponent(barcode)}`
     : null;
 
-  // Written by saveProductResult from a response this same endpoint
-  // family already validated and returned once — safe to replay as-is.
   return json(
     {
       found: true,
-      result: cached.analysisResult as JsonBody,
+      reviewed: cached.status === "verified" && isRecord(cached.analysisResult) && cached.analysisResult.reviewedByEditor === true,
+      result: catalogueResult(cached),
       productName: cached.productName,
       brand: cached.brand,
       photoUrl,
@@ -852,7 +857,7 @@ async function runAnalysisFromOff(
   if (cached) {
     await incrementProductScanCount(env.DB, barcode);
 
-    return json(cached.analysisResult as JsonBody, 200, origin, requestId);
+    return json(catalogueResult(cached), 200, origin, requestId);
   }
 
   const lookup = await lookupProductByBarcode(barcode, {
@@ -1353,6 +1358,7 @@ async function generateAssistantDraftFromAnalysis(
     band: typeof score.band === "string" ? score.band : null,
   });
 
+  await reserve(env, "workers_ai_text");
   const modelOutput = await env.AI.run(textModel, {
     messages: [
       {
@@ -1366,7 +1372,6 @@ async function generateAssistantDraftFromAnalysis(
     temperature: 0.3,
   });
 
-  await recordUsage(env.DB, "workers_ai_text");
 
   const modelText = extractModelText(modelOutput);
 
@@ -1572,6 +1577,7 @@ async function runAssistReport(
 
   const facts = await collectCatalogueFacts(env.DB);
 
+  await reserve(env, "workers_ai_text");
   const modelOutput = await env.AI.run(textModel, {
     messages: [
       {
@@ -1585,7 +1591,6 @@ async function runAssistReport(
     temperature: 0.2,
   });
 
-  await recordUsage(env.DB, "workers_ai_text");
 
   const text = extractModelText(modelOutput);
 
@@ -1652,6 +1657,25 @@ async function runAdminRequest(
       origin,
       requestId,
     );
+  }
+
+  if (url.pathname === "/api/admin/reports") {
+    try {
+      if (request.method === "GET") {
+        const { results } = await env.DB.prepare("SELECT * FROM product_reports ORDER BY (reason = 'allergen') DESC, created_at LIMIT 100").all<ProductReport>();
+        return json({ reports: results }, 200, origin, requestId);
+      }
+      if (request.method === "POST") {
+        const body = await readJson(request);
+        if (!isRecord(body) || typeof body.id !== "number" || !Number.isSafeInteger(body.id)) {
+          return error("Μη έγκυρη αναφορά.", 400, origin, requestId);
+        }
+        await env.DB.prepare("DELETE FROM product_reports WHERE id = ?").bind(body.id).run();
+        return json({ success: true }, 200, origin, requestId);
+      }
+    } catch {
+      return error("Οι αναφορές δεν είναι διαθέσιμες.", 503, origin, requestId);
+    }
   }
 
   const photosBarcode = matchAdminPhotosPath(
@@ -2440,6 +2464,8 @@ async function runAdminUpdateProduct(
         // storing the submitted one would leave the row's "Κείμενο
         // συστατικών" arguing for a different score than the row's number.
         sourceText: rescored.sourceText,
+        reviewedByEditor: true,
+        allergenNotice: labelWarnings(validated.sourceText, [validated.sourceText, ...storedLabelTexts(validated.envelope)], validated.core.productType === "cosmetic").notice,
         nutritionEvidence: evidence,
         nutritionSource:
           evaluateNutrition(evidence, null).evaluation?.source ?? null,
@@ -2723,6 +2749,7 @@ async function runAdminBackfillBrands(
           { type: object.httpMetadata?.contentType || "image/jpeg" },
         );
 
+        await reserve(env, "workers_ai_vision");
         const modelOutput = await env.AI.run(visionModel, {
           task: "query",
           image: await fileToDataUri(file),
@@ -2733,7 +2760,6 @@ async function runAdminBackfillBrands(
           stream: false,
         });
 
-        await recordUsage(env.DB, "workers_ai_vision");
 
         brand = parseProductIdentity(modelOutput)?.brand ?? null;
       } catch (caughtError) {
@@ -2827,7 +2853,7 @@ async function runAdminRescoreUnverified(
   let rescored = 0;
   const skipped: string[] = [];
 
-  for (const { barcode, status } of batch.results) {
+  for (const { barcode } of batch.results) {
     const response = await runAdminRescoreProduct(
       barcode,
       env,
@@ -2840,11 +2866,6 @@ async function runAdminRescoreUnverified(
       skipped.push(barcode);
       continue;
     }
-
-    await env.DB
-      .prepare("UPDATE products SET status = ? WHERE barcode = ?")
-      .bind(status, barcode)
-      .run();
 
     rescored += 1;
   }
@@ -2881,12 +2902,6 @@ async function runAdminRescoreProduct(
   env: Env,
   origin: string | null,
   requestId: string,
-  // "public" is the same recompute offered to every user of a product page:
-  // it reads only text already on file and runs no OCR or model to score, so
-  // it is as safe to press as it is for an admin. It differs in what it is
-  // allowed to spend (the catalogue copy refresh is a model call, so it
-  // honours the budget) and in doing nothing when nothing would change.
-  mode: "admin" | "public" = "admin",
 ): Promise<Response> {
   const product = await getAdminProduct(env.DB, barcode);
 
@@ -3023,6 +3038,7 @@ async function runAdminRescoreProduct(
           evaluateNutrition(evidence, null).evaluation?.source ?? null,
         alcohol: context.alcohol,
         sourceText: rescored.sourceText,
+        allergenNotice: labelWarnings(sourceText, storedLabelTexts(stored), core.productType === "cosmetic").notice,
         score,
         ingredientInsights: rescored.ingredientInsights,
       };
@@ -3040,29 +3056,6 @@ async function runAdminRescoreProduct(
       );
     }
 
-    if (mode === "public") {
-      const storedScore = isRecord(stored.score) ? stored.score : null;
-
-      const storedNoticeCodes = Array.isArray(storedScore?.notices)
-        ? (storedScore.notices as Array<{ code?: unknown }>)
-            .map((notice) => String(notice?.code))
-            .sort()
-            .join(",")
-        : "";
-
-      const newNoticeCodes = (score.notices ?? [])
-        .map((notice) => notice.code)
-        .sort()
-        .join(",");
-
-      if (
-        storedScore?.score === score.score &&
-        storedNoticeCodes === newNoticeCodes
-      ) {
-        return json({ changed: false }, 200, origin, requestId);
-      }
-    }
-
     console.log("admin_product_rescored_in_place", {
       requestId,
       barcode,
@@ -3071,17 +3064,15 @@ async function runAdminRescoreProduct(
       band: score.band,
     });
 
-    await saveVerifiedProduct(env.DB, {
-      barcode,
-      category: product.category ?? undefined,
-      analysisResult: envelope,
-    });
+    // A calculation is never a review. Preserve status atomically.
+    delete envelope.reviewedByEditor;
+    await env.DB.prepare("UPDATE products SET analysis_result = ?, updated_at = datetime('now') WHERE barcode = ?")
+      .bind(JSON.stringify(envelope), barcode).run();
 
     // Awaited so the copy in the response already matches the new score.
     if (
       readCopySource(stored) !== "manual" &&
-      (mode === "admin" ||
-        (await refuseIfOverBudget(env, origin, requestId)) === null)
+      (await refuseIfOverBudget(env, origin, requestId)) === null
     ) {
       await autoApplyAssistantDraft(env, barcode, { includeVerified: true });
     }
@@ -3091,16 +3082,12 @@ async function runAdminRescoreProduct(
     if (updated) {
       await recordProductVersion(env.DB, {
         barcode,
-        source: mode === "admin" ? "admin_edit" : "user_scan",
+        source: "admin_analyze",
         productName: updated.productName,
         category: updated.category,
         analysisResult: updated.analysisResult,
         applied: true,
       });
-    }
-
-    if (mode === "public") {
-      return json({ changed: true }, 200, origin, requestId);
     }
 
     return json({ product: updated }, 200, origin, requestId);
@@ -3153,6 +3140,7 @@ async function readNutritionTableWithVision(
       return null;
     }
 
+    await reserve(env, "workers_ai_vision");
     const modelOutput = await env.AI.run(textModel, {
       messages: [
         {
@@ -3170,7 +3158,6 @@ async function readNutritionTableWithVision(
       temperature: 0,
     } as never);
 
-    await recordUsage(env.DB, "workers_ai_vision");
 
     const reply = extractModelText(modelOutput);
 
@@ -3313,6 +3300,7 @@ async function runAdminAnalyzeProduct(
     }
 
     try {
+      await reserve(env, "azure_ocr");
       const ocrResult = await extractWithAzureOcr(
         imageFile,
         azureEnv.AZURE_VISION_ENDPOINT,
@@ -3320,7 +3308,6 @@ async function runAdminAnalyzeProduct(
         azureEnv.AZURE_VISION_LANGUAGE,
       );
 
-      await recordUsage(env.DB, "azure_ocr");
 
       if (ocrResult.rawText.trim().length > 0) {
         labels.push({
@@ -3465,109 +3452,7 @@ async function runAdminAnalyzeProduct(
   return json({ product }, 200, origin, requestId);
 }
 
-/**
- * Keeps a user's label photo in the shared catalogue, so a later scan of
- * the same barcode by anyone can show a picture, and so the PIM has
- * something real to review the analysis against.
- *
- * Only the newest user photo per label type survives (pruneUserPhotos):
- * a popular barcode should not turn into a pile of near-identical shots.
- * Photos captured by the admin flow are left alone — those are curated.
- *
- * Entirely best-effort. Every failure is logged and swallowed: the OCR
- * result in the caller's hand is what the user asked for, and losing a
- * photo must never cost them that.
- */
-async function storeScanPhoto(
-  env: Env,
-  params: {
-    barcode: string;
-    image: File;
-    photoType: PhotoType;
-    requestId: string;
-  },
-): Promise<void> {
-  const barcode = params.barcode.trim();
-
-  if (!barcode) {
-    return;
-  }
-
-  const photoType = params.photoType;
-
-  const r2Key = `photos/${barcode}/${photoType}/${Date.now()}.jpg`;
-
-  try {
-    await env.PHOTOS.put(r2Key, await params.image.arrayBuffer(), {
-      httpMetadata: {
-        contentType: params.image.type || "image/jpeg",
-      },
-    });
-  } catch (caughtError) {
-    console.error("scan_photo_upload_failed", {
-      requestId: params.requestId,
-      barcode,
-      message:
-        caughtError instanceof Error
-          ? caughtError.message
-          : String(caughtError).slice(0, 300),
-    });
-
-    return;
-  }
-
-  try {
-    const staleKeys = await pruneUserPhotos(
-      env.DB,
-      barcode,
-      photoType,
-    );
-
-    await insertProductPhoto(env.DB, {
-      barcode,
-      photoType,
-      r2Key,
-      uploadedBy: "user_scan",
-    });
-
-    await ensureDraftProduct(env.DB, barcode);
-
-    // After the new row is safely in place, so a failure here leaves an
-    // extra object in the bucket rather than a row pointing at nothing.
-    for (const key of staleKeys) {
-      await env.PHOTOS.delete(key);
-    }
-
-    console.log("scan_photo_stored", {
-      requestId: params.requestId,
-      barcode,
-      photoType,
-      replaced: staleKeys.length,
-    });
-  } catch (caughtError) {
-    console.error("scan_photo_record_failed", {
-      requestId: params.requestId,
-      barcode,
-      message:
-        caughtError instanceof Error
-          ? caughtError.message
-          : String(caughtError).slice(0, 300),
-    });
-  }
-}
-
-/**
- * Refuses a paid request once a spending budget is exhausted.
- *
- * Guards the three public paths that commit money — OCR, identify and
- * analysis — and deliberately not the admin ones: those belong to the
- * account owner, who can see the meter and decide for themselves, and
- * locking them out would also lock them out of the screens that explain
- * why. The usage page says the same thing in more detail.
- *
- * Fails open (see findBudgetBreach): a broken counter must not become a
- * broken app.
- */
+// Preflight for a friendly response. reserve() enforces limits at the point of spend.
 async function refuseIfOverBudget(
   env: Env,
   origin: string | null,
@@ -3730,6 +3615,7 @@ async function runOcr(
   try {
     const startedAt = Date.now();
 
+    await reserve(env, "azure_ocr");
     const azureResult =
       await timedStage(requestId, "ocr_azure", () => extractWithAzureOcr(
         image,
@@ -3737,11 +3623,6 @@ async function runOcr(
         azureEnv.AZURE_VISION_KEY,
         azureEnv.AZURE_VISION_LANGUAGE,
       ));
-
-    // Counted only once the transaction actually happened: a call that
-    // threw before Azure answered was never billed, and a counter that
-    // guesses high is a false alarm on the page meant to prevent them.
-    await recordUsage(env.DB, "azure_ocr");
 
     let result = azureResult;
 
@@ -3826,20 +3707,6 @@ async function runOcr(
       extractionQuality,
       status: "success",
     });
-
-    // The label the user just photographed is the catalogue's best chance
-    // at a picture for this barcode, so it is kept — never at the cost of
-    // the response, which is why it runs after the response is sent and can
-    // only log on failure. See storeScanPhoto for what is (and isn't) retained.
-    await afterResponse(env, requestId, "store_photo", () => storeScanPhoto(env, {
-      barcode: barcode ?? "",
-      image,
-      photoType:
-        result.labelType === "nutrition"
-          ? "nutrition"
-          : "ingredients",
-      requestId,
-    }));
 
     return json(
       result,
@@ -4316,12 +4183,6 @@ async function runAnalysis(
   origin: string | null,
   requestId: string,
 ): Promise<Response> {
-  const overBudget = await refuseIfOverBudget(env, origin, requestId);
-
-  if (overBudget) {
-    return overBudget;
-  }
-
   const requestBody = await readJson(request);
 
   if (!isAnalysisRequest(requestBody)) {
@@ -4333,6 +4194,9 @@ async function runAnalysis(
     );
   }
 
+  if (outsideScope([requestBody.productTitle, requestBody.confirmedIngredientText, ...(requestBody.additionalLabelTexts ?? [])].join(" "))) {
+    return insufficientResponse([unsupportedMessage], requestBody.ocrConfidence, env.DB, origin, requestId);
+  }
   // Shared product cache: a barcode that already has a complete, previously
   // computed analysis skips OCR/AI entirely and replays that result. A
   // cache miss (including any D1 failure — lookupCachedProduct degrades to
@@ -4350,9 +4214,9 @@ async function runAnalysis(
   const cached =
     storedRow !== null &&
     requestBody.mergeWithStored !== true &&
-    storedRow.status !== "verified" &&
     isRecord(storedRow.analysisResult) &&
-    storedRow.analysisResult.dataSource === "off"
+    (storedRow.analysisResult.dataSource === "off" || storedRow.status !== "verified" ||
+      storedRow.analysisResult.reviewedByEditor !== true)
       ? null
       : storedRow;
 
@@ -4379,10 +4243,8 @@ async function runAnalysis(
       scanCount: cached.scanCount + 1,
     });
 
-    // Written by saveProductResult below from a response this same
-    // endpoint already validated and returned once — safe to replay as-is.
     return json(
-      cached.analysisResult as JsonBody,
+      catalogueResult(cached),
       200,
       origin,
       requestId,
@@ -4420,7 +4282,7 @@ async function runAnalysis(
       extraTexts.map((text) => ({
         text,
         ocrConfidence: requestBody.ocrConfidence,
-        labelType: "nutrition" as LabelType,
+        labelType: "unknown" as LabelType,
       })),
       env,
       origin,
@@ -4460,27 +4322,8 @@ async function runAnalysis(
         requestId,
       );
     case "chemical_composition":
-      return runChemicalAnalysisPath(
-        requestBody,
-        confirmedText,
-        env,
-        origin,
-        requestId,
-      );
+      return chemicalInsufficientResponse([chemicalMessage], requestBody.ocrConfidence, origin, requestId);
     default:
-      // The classifier could not tell what this label even is, which is the
-      // most opaque failure of all from the user's side — and the one most
-      // worth having the text of.
-      await recordScanFailure(env.DB, {
-        barcode: requestBody.barcode || null,
-        contentCategory: "unknown",
-        labelType: null,
-        reasons: ["Δεν αναγνωρίστηκε ο τύπος περιεχομένου της ετικέτας."],
-        sourceText: confirmedText,
-        ocrConfidence: requestBody.ocrConfidence,
-        requestId,
-      });
-
       return unknownCategoryResponse(origin, requestId);
   }
 }
@@ -4536,7 +4379,7 @@ async function runMergeWithStored(
     );
   }
 
-  const previousTexts = storedLabelTexts(stored).filter(
+  const previousTexts = [...new Set([...storedLabelTexts(stored), ...(requestBody.additionalLabelTexts ?? [])])].filter(
     (text) => text !== confirmedText,
   );
 
@@ -4590,7 +4433,7 @@ async function runFoodLabelsAnalysis(
   );
 
   if (food.outcome.ok) {
-    return json(food.outcome.responseBody, 200, origin, requestId);
+    return json(displayFields({ ...food.outcome.responseBody }) as JsonBody, 200, origin, requestId);
   }
 
   if (food.outcome.kind === "insufficient") {
@@ -4651,6 +4494,7 @@ async function resolveContentCategory(
   }
 
   try {
+    await reserve(env, "workers_ai_text");
     const modelOutput = await timedStage(requestId, "model_category", () => env.AI.run(textModel, {
       messages: [
         {
@@ -4667,7 +4511,6 @@ async function resolveContentCategory(
       temperature: 0,
     }));
 
-    await recordUsage(env.DB, "workers_ai_text");
 
     const modelText = extractModelText(modelOutput);
     const cleanedText = modelText ? stripCodeFences(modelText) : null;
@@ -4842,7 +4685,7 @@ async function analyzeFoodLabels(
 ): Promise<FoodAnalysisOutcome> {
   // What the OCR actually returned, kept for the admin: when a score looks
   // wrong this is the first thing to look at.
-  if (dataSource === "ocr") {
+  if (dataSource === "ocr" && versionSource !== "user_scan") {
     await saveOcrTexts(
       env.DB,
       barcode,
@@ -4968,6 +4811,9 @@ async function analyzeIngredientsCore(
   // It is then neither stored as OCR output nor given model-drafted copy.
   dataSource: "ocr" | "off" = "ocr",
 ): Promise<IngredientsAnalysisOutcome> {
+  if (outsideScope([productTitle, confirmedText, ...otherTexts].join(" "))) {
+    return { ok: false, kind: "insufficient", reasons: [unsupportedMessage] };
+  }
   // Single shared evaluation of the label text, identical to the OCR gate.
   const evaluation =
     evaluateLabelText(confirmedText);
@@ -5008,7 +4854,7 @@ async function analyzeIngredientsCore(
   // be both the scored input and the "Κείμενο συστατικών" an admin sees.
   // The model still gets the uncleaned block below: the allergen statement
   // is exactly what it needs and exactly what cleaning removes.
-  const scoredText = cleanIngredientText(analysisText);
+  const scoredText = cleanIngredientText(separateTraces(analysisText).ingredients);
 
   // Sugar and salt on a label that also prints a nutrition table are judged
   // from the declared quantities instead of from their place in the list —
@@ -5016,6 +4862,9 @@ async function analyzeIngredientsCore(
   // sits outside the isolated ingredient block) and null whenever no
   // trustworthy table is there, which is every ingredients-only label.
   const labelTexts = [confirmedText, ...otherTexts];
+  if (outsideScope([productTitle, ...labelTexts].join(" "))) {
+    return { ok: false, kind: "insufficient", reasons: [unsupportedMessage] };
+  }
 
   const alcohol = detectAlcohol(labelTexts);
 
@@ -5172,7 +5021,7 @@ async function analyzeIngredientsCore(
 
     // The text is the point: a reason says a photo failed, the text says
     // why, and it is what a regression test needs. See scanFailures.ts.
-    await recordScanFailure(env.DB, {
+    if (versionSource !== "user_scan") await recordScanFailure(env.DB, {
       barcode: barcode || null,
       contentCategory: "ingredients",
       labelType: ocrLabelType,
@@ -5224,7 +5073,7 @@ async function analyzeIngredientsCore(
   if (filtered.removedSegments.length > 0) {
     console.log("ingredient_noise_filtered", {
       requestId,
-      removedSegments: filtered.removedSegments,
+      removedCount: filtered.removedSegments.length,
     });
   }
 
@@ -5233,10 +5082,8 @@ async function analyzeIngredientsCore(
     // from any model: the same rules also decide which ingredients get a card.
     const ruleSet = await loadScoringRules(env.DB);
 
-    const ruleMatches = matchScoringRules(
-      scoredText,
-      ruleSet,
-    );
+    const detectedType = detectProductType(analysisText);
+    const ruleMatches = productRules(matchScoringRules(scoredText, ruleSet), detectedType);
 
     console.log("scoring_rules_matched", {
       requestId,
@@ -5254,21 +5101,14 @@ async function analyzeIngredientsCore(
     // replaced by curated text or ignored by the scoring anyway.
     const result = await timedStage(requestId, "build_analysis", () =>
       buildDeterministicAnalysis({
-        ingredientText: filteredModelInputText,
+        ingredientText: separateTraces(filteredModelInputText).ingredients,
         ruleMatches,
-        productType: detectProductType(analysisText),
+        productType: detectedType,
         confidence: ocrConfidence,
         db: env.DB,
       }),
     );
 
-
-    const detectedType =
-      detectProductType(analysisText);
-
-    if (detectedType !== "unknown") {
-      result.productType = detectedType;
-    }
 
     // Fold every "Προσοχή σε [γάλα/σιτάρι/αυγό]" finding into one notice
     // *before* scoring, so the score sees them as the information they are
@@ -5281,21 +5121,10 @@ async function analyzeIngredientsCore(
 
     result.ingredientFindings = allergens.findings;
 
-    // A pack that says "Χωρίς γλουτένη" outranks the oat/flour stem match.
-    const labelClaims = detectLabelClaims(labelTexts);
-
-    // A "vegan" logo beside milk or egg in the list is a contradiction we
-    // cannot settle; say nothing rather than repeat a claim we doubt.
-    if (
-      allergens.notice?.keys.some((key) => key === "milk" || key === "eggs")
-    ) {
-      labelClaims.vegan = false;
-    }
-
-    const allergenNotice = withoutClaimedFreeGroups(
-      allergens.notice,
-      labelClaims.noGluten ? ["gluten"] : [],
+    const { claims: labelClaims, notice: allergenNotice } = labelWarnings(
+      scoredText, labelTexts, detectedType === "cosmetic",
     );
+    result.potentialAllergens = allergenNotice?.labels ?? [];
 
     result.attentionItems = withoutAllergenOnlyItems(
       result.attentionItems,
@@ -5352,6 +5181,10 @@ async function analyzeIngredientsCore(
     // An ingredient list that could not be scored stays unscored: nutrition
     // from a database must not rescue a photo whose content was not there —
     // the content gate's "no content, no score" holds after the gate too.
+    const blocked = invalidResultReason("ingredients", detectedType, productTitle ?? "", null, nutritionGraded);
+    if (blocked && detectedType !== "unknown") {
+      return { ok: false, kind: "insufficient", reasons: [blocked] };
+    }
     const score: WorkerScore =
       ingredientScore.score === null
         ? ingredientScore
@@ -5379,12 +5212,12 @@ async function analyzeIngredientsCore(
     // drivers, from the measured values — not only what is in the list.
     // ...and what the pack says it does without ("χωρίς συντηρητικά…") is a
     // positive, not a caution.
-    const executiveSummary = withLabelClaims(
+    const executiveSummary = applyClaims(
       withScoreExplanation(
         buildExecutiveSummary(result, score, ingredientInsights),
         score,
       ),
-      labelTexts,
+      labelClaims,
     );
 
     const scanBody = {
@@ -5433,7 +5266,7 @@ async function analyzeIngredientsCore(
     // particular photo, not the product itself. Caching it would freeze a
     // future, much clearer scan of the same barcode into the same
     // "insufficient data" answer forever.
-    if (score.score !== null) {
+    if (score.score !== null && versionSource !== "user_scan") {
       await timedStage(requestId, "save_result", () => saveProductResult(env.DB, {
         barcode,
         productName: productTitle ?? null,
@@ -5565,6 +5398,9 @@ async function analyzeNutritionCore(
   extraNotices: ScoreNotice[] = [],
 ): Promise<NutritionAnalysisOutcome> {
   const labelTexts = [confirmedText, ...otherTexts];
+  if (outsideScope([productTitle, ...labelTexts].join(" "))) {
+    return { ok: false, kind: "insufficient", reasons: [unsupportedMessage] };
+  }
 
   const alcohol = detectAlcohol(labelTexts);
 
@@ -5587,7 +5423,7 @@ async function analyzeNutritionCore(
       ocrConfidence,
     });
 
-    await recordScanFailure(env.DB, {
+    if (versionSource !== "user_scan") await recordScanFailure(env.DB, {
       barcode: barcode || null,
       contentCategory: "nutrition",
       labelType: null,
@@ -5621,7 +5457,7 @@ async function analyzeNutritionCore(
   if (filtered.removedSegments.length > 0) {
     console.log("nutrition_noise_filtered", {
       requestId,
-      removedSegments: filtered.removedSegments,
+      removedCount: filtered.removedSegments.length,
     });
   }
 
@@ -5688,6 +5524,7 @@ async function analyzeNutritionCore(
   try {
     const startedAt = Date.now();
 
+    await reserve(env, "workers_ai_text");
     const modelOutput = await timedStage(requestId, "model_nutrition", () => env.AI.run(textModel, {
       messages: [
         {
@@ -5704,7 +5541,6 @@ async function analyzeNutritionCore(
       temperature: 0.2,
     }));
 
-    await recordUsage(env.DB, "workers_ai_text");
 
     const modelText = extractModelText(modelOutput);
     const cleanedText = modelText ? stripCodeFences(modelText) : null;
@@ -5812,7 +5648,7 @@ async function analyzeNutritionCore(
     // A table the reader could not vouch for is exactly the case worth a
     // regression fixture, and without its OCR text there is nothing to
     // debug from (Kaiser 330 ml left no trace at all).
-    if (score.score === null) {
+    if (score.score === null && versionSource !== "user_scan") {
       await recordScanFailure(env.DB, {
         barcode: barcode || null,
         contentCategory: "nutrition",
@@ -5827,7 +5663,7 @@ async function analyzeNutritionCore(
     // See the matching comment in runIngredientsAnalysis: score.score can
     // be null (insufficient_data) on a valid parse with shaky evidence,
     // and that's a fact about this scan, not the product.
-    if (score.score !== null) {
+    if (score.score !== null && versionSource !== "user_scan") {
       await timedStage(requestId, "save_result", () => saveProductResult(env.DB, {
         barcode,
         productName: productTitle ?? null,
@@ -5903,261 +5739,6 @@ async function runNutritionAnalysis(
     origin,
     requestId,
   );
-}
-
-async function runChemicalAnalysisPath(
-  requestBody: AnalysisRequestBody,
-  confirmedText: string,
-  env: Env,
-  origin: string | null,
-  requestId: string,
-): Promise<Response> {
-  const ocrConfidence = requestBody.ocrConfidence;
-
-  const extraction = extractChemicalComposition(
-    confirmedText,
-    ocrConfidence,
-  );
-
-  // Same shared decision point as the ingredients/nutrition paths.
-  const gate = evaluateContentGate(extraction);
-
-  if (!gate.passed) {
-    console.log("chemical_validation_rejected", {
-      requestId,
-      reasons: extraction.reasons,
-      gateReasons: gate.reasons,
-      textLength: confirmedText.length,
-      ocrConfidence,
-    });
-
-    await recordScanFailure(env.DB, {
-      barcode: null,
-      contentCategory: "chemical_composition",
-      labelType: null,
-      reasons: gate.reasons,
-      sourceText: confirmedText,
-      ocrConfidence,
-      requestId,
-    });
-
-    return chemicalInsufficientResponse(
-      gate.reasons,
-      ocrConfidence,
-      origin,
-      requestId,
-    );
-  }
-
-  const modelInputText =
-    extraction.chemicalText ?? confirmedText;
-
-  // No short-code filtering here — bare element symbols (Pb, Ca, Fe...) are
-  // this category's actual content, not noise.
-  const filtered = filterIrrelevantSegments(
-    modelInputText,
-    "chemical_composition",
-    { productTitle: requestBody.productTitle },
-  );
-
-  const filteredModelInputText =
-    filtered.text.trim().length >= 12
-      ? filtered.text
-      : modelInputText;
-
-  if (filtered.removedSegments.length > 0) {
-    console.log("chemical_noise_filtered", {
-      requestId,
-      removedSegments: filtered.removedSegments,
-    });
-  }
-
-  const prompt = [
-    "Analyze the confirmed chemical composition data below.",
-    "",
-    "Return ONLY this exact JSON structure:",
-    "{",
-    '  "sourceType": "drinking_water",',
-    '  "summary": "short neutral summary in Greek",',
-    '  "positives": ["short Greek phrase"],',
-    '  "attentionItems": ["short Greek phrase"],',
-    '  "chemicalFindings": [',
-    "    {",
-    '      "substance": "Νιτρικά (NO3)",',
-    '      "normalizedName": "nitrate",',
-    '      "concentration": "12 mg/L",',
-    '      "referenceLimit": "≤ 50 mg/L (EU 2020/2184)",',
-    '      "severity": "info",',
-    '      "title": "short Greek title",',
-    '      "explanation": "short Greek explanation",',
-    '      "evidenceType": "none",',
-    '      "sourceName": null,',
-    '      "sourceUrl": null,',
-    '      "confidence": 0.5',
-    "    }",
-    "  ],",
-    '  "insufficientDataReasons": [],',
-    '  "confidence": 0.6',
-    "}",
-    "",
-    "Field rules:",
-    "- sourceType must be exactly one of: drinking_water, mineral_water, raw_material, unknown.",
-    "- Infer sourceType from the text itself.",
-    "- severity must be exactly one of: positive, info, attention, high_attention, unknown.",
-    "- evidenceType must be exactly one of: regulatory, scientific, label, none.",
-    "- confidence must be a number between 0 and 1.",
-    "- sourceName and sourceUrl must be null unless you have verified evidence.",
-    '- concentration should carry the value and unit exactly as printed (e.g. "12 mg/L"), or null if not given.',
-    "- referenceLimit must be null unless you have verified, cite-worthy evidence for a real safety/regulatory limit for that exact substance and sourceType — never invent a plausible-sounding number.",
-    "",
-    "Content rules:",
-    "- Only analyze elements/compounds that appear in the provided text.",
-    "- Never invent substances that are not in the provided text.",
-    "- Ignore brand names and manufacturer/legal/country-of-origin text — these are not chemical substances.",
-    "- Flag concentrations that exceed a well-established safety/regulatory limit as attention or high_attention, citing the limit in referenceLimit and explanation when you do.",
-    "- When you are not certain a concentration is unsafe, use severity info or unknown rather than attention — do not guess at toxicity.",
-    "- Every entry in positives and attentionItems must name a specific substance with its printed value, e.g. \"Χαμηλό νάτριο (9 mg/L)\". Never write the kind of label (e.g. \"Χημική ανάλυση\") as a positive. Leave positives empty if nothing specific stands out.",
-    "- Do not calculate a score.",
-    "- Do not claim unconditional product safety.",
-    "- Do not provide medical advice.",
-    "- Do not invent regulatory status, source names or URLs.",
-    '- Use severity "unknown" and evidenceType "none" when evidence is unavailable.',
-    "- Write summary, title and explanation in Greek.",
-    "- Include between 3 and 12 entries in chemicalFindings, covering every value present in the text.",
-    "- Keep title under 40 characters.",
-    "- Keep explanation under 120 characters.",
-    "- Return ONLY the JSON object. No commentary. No Markdown. No code fences.",
-    "",
-    "Confirmed chemical composition data:",
-    filteredModelInputText,
-  ].join("\n");
-
-  try {
-    const startedAt = Date.now();
-
-    const modelOutput = await timedStage(requestId, "model_chemical", () => env.AI.run(textModel, {
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are a chemical composition analysis assistant. You always return a single valid JSON object and nothing else.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      max_tokens: 2048,
-      temperature: 0.2,
-    }));
-
-    await recordUsage(env.DB, "workers_ai_text");
-
-    const modelText = extractModelText(modelOutput);
-    const cleanedText = modelText ? stripCodeFences(modelText) : null;
-
-    const parsedResult =
-      parseChemicalAnalysis(modelOutput) ??
-      (cleanedText ? parseChemicalAnalysis(cleanedText) : null);
-
-    const result = parsedResult
-      ? refineChemicalPositives(parsedResult)
-      : null;
-
-    console.log("chemical_analysis_model_completed", {
-      requestId,
-      model: textModel,
-      durationMs: Date.now() - startedAt,
-      parsed: result !== null,
-      findings: result?.chemicalFindings?.length ?? 0,
-      extractedLength: modelText?.length ?? 0,
-    });
-
-    if (!result) {
-      return error(
-        "Η ανάλυση δεν ολοκληρώθηκε αξιόπιστα. Δοκιμάστε ξανά.",
-        502,
-        origin,
-        requestId,
-      );
-    }
-
-    // A chemical composition label lists substances, so it resolves against
-    // the same curated rule table the ingredients path uses.
-    const chemicalRuleSet = await loadScoringRules(env.DB);
-
-    const score = scoreChemicalComposition(
-      modelInputText,
-      ocrConfidence,
-      result,
-      {
-        extractionConfidence: extraction.confidence,
-        ruleMatches: matchScoringRules(
-          modelInputText,
-          chemicalRuleSet,
-        ),
-      },
-    );
-
-    const chemicalInsights = buildChemicalInsights(
-      result,
-      score,
-    );
-
-    const executiveSummary = buildChemicalExecutiveSummary(
-      result,
-      score,
-    );
-
-    const responseBody = {
-      ...result,
-      score,
-      chemicalInsights,
-      executiveSummary,
-      contentCategory: "chemical_composition" as const,
-    };
-
-    // See the matching comment in runIngredientsAnalysis: score.score can
-    // be null (insufficient_data) on a valid parse with shaky evidence,
-    // and that's a fact about this scan, not the product.
-    if (score.score !== null) {
-      const { isNewProduct } = await timedStage(requestId, "save_result", () => saveProductResult(env.DB, {
-        barcode: requestBody.barcode,
-        category: "chemical_composition",
-        analysisResult: responseBody,
-      }));
-
-      if (isNewProduct) {
-        await afterResponse(env, requestId, "auto_copy_draft", () => autoApplyAssistantDraft(env, requestBody.barcode));
-      }
-    }
-
-    return json(
-      responseBody,
-      200,
-      origin,
-      requestId,
-    );
-  } catch (caughtError) {
-    console.error("chemical_analysis_run_failed", {
-      requestId,
-      name:
-        caughtError instanceof Error
-          ? caughtError.name
-          : "unknown",
-      message:
-        caughtError instanceof Error
-          ? caughtError.message
-          : String(caughtError).slice(0, 300),
-    });
-
-    return error(
-      "Η ανάλυση δεν ολοκληρώθηκε. Δοκιμάστε ξανά.",
-      502,
-      origin,
-      requestId,
-    );
-  }
 }
 
 async function runChat(
@@ -6261,20 +5842,6 @@ async function runIdentify(
   }
 
   try {
-    // The front-of-pack shot is the one the mobile flow takes purely for
-    // identification, and it is also the photo the PIM prefers as a
-    // product's thumbnail — so it is kept whether or not identification
-    // below succeeds. storeScanPhoto never throws and skips an empty
-    // barcode, same as for the label photo in /api/ocr/extract.
-    if (barcode) {
-      await storeScanPhoto(env, {
-        barcode,
-        image,
-        photoType: "front",
-        requestId,
-      });
-    }
-
     let identity: ProductIdentity | null = null;
 
     // Try barcode lookup first if provided
@@ -6322,6 +5889,7 @@ async function runIdentify(
       let visionIdentity: ProductIdentity | null = null;
 
       try {
+        await reserve(env, "workers_ai_vision");
         const modelOutput = await timedStage(requestId, "model_identify", () => env.AI.run(
           visionModel,
           {
@@ -6335,7 +5903,6 @@ async function runIdentify(
           },
         ));
 
-        await recordUsage(env.DB, "workers_ai_vision");
 
         visionIdentity =
           parseProductIdentity(modelOutput);
@@ -6377,19 +5944,6 @@ async function runIdentify(
         origin,
         requestId,
       );
-    }
-
-    if (barcode) {
-      // Same "brand + name" string the client shows (ProductPhoto.tsx).
-      await fillMissingProductName(
-        env.DB,
-        barcode,
-        composeDisplayTitle(identity.brand, identity.productName),
-      );
-
-      if (identity.brand) {
-        await fillMissingProductBrand(env.DB, barcode, identity.brand);
-      }
     }
 
     return json(

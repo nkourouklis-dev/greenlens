@@ -608,5 +608,6 @@ test("an unplaced product with no nutrition anywhere is not treated as food", ()
     notices: [],
   });
 
-  assert.equal(score, ingredientScore);
+  assert.equal(score.score, null);
+  assert.equal(score.band, "insufficient_data");
 });

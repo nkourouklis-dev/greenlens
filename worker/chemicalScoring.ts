@@ -1,8 +1,6 @@
+import { chemicalMessage } from "./labelSafety";
 import {
   blockingReasonsFor,
-  deductionsFromModelSeverities,
-  deductionsFromRules,
-  finalizeScore,
   insufficientDataScore,
   type WorkerScore,
 } from "./scoring";
@@ -11,16 +9,7 @@ import type { WorkerChemicalResult } from "./chemicalAnalysis";
 
 const MIN_TEXT_LENGTH = 10;
 
-/**
- * A chemical composition label is a list of substances, exactly like an
- * ingredient list, so it scores through the same curated rule table rather
- * than through whatever severity the model attached to each finding — see
- * ingredientRules.ts for why that swap was necessary.
- *
- * The steps shared with the other content categories (insufficient-data
- * result, model-severity fallback, bonuses, clamp and band) live in
- * scoring.ts.
- */
+// Model-extracted measurements alone cannot establish a safety score.
 export function scoreChemicalComposition(
   text: string,
   ocrConfidence: number,
@@ -58,19 +47,8 @@ export function scoreChemicalComposition(
     });
   }
 
-  const ruleMatches = options?.ruleMatches ?? [];
-
-  const deductions =
-    ruleMatches.length > 0
-      ? deductionsFromRules(ruleMatches)
-      : deductionsFromModelSeverities(analysis.chemicalFindings);
-
-  return finalizeScore({
-    deductions,
-    positivesCount: analysis.positives.length,
-    positivesBonusLabel: "Πολλαπλά θετικά χαρακτηριστικά σύστασης",
-    noProblemsBonusLabel: "Δεν εντοπίστηκαν αποκλίσεις από όρια ασφαλείας",
-    confidence,
-    lowConfidenceReason,
+  return insufficientDataScore({
+    confidence, lowConfidenceReason, blockingReasons: [chemicalMessage],
+    modelReasons: [],
   });
 }

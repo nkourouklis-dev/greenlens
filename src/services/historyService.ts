@@ -1,6 +1,13 @@
+import { safeHistoryItem } from "./safeHistoryItem";
 import type { ScanHistoryItem } from "../types";
 import { collapseRepeatedTitle } from "../utils/productTitle";
 import { persistHistory } from "./historyStorage";
+
+// An unavailable storage area must not turn a successful lookup into a 404.
+let temporaryResult: ScanHistoryItem | undefined;
+export function showResult(item: ScanHistoryItem) {
+  temporaryResult = saveHistoryItem(item) ? undefined : { ...item, temporary: true };
+}
 
 const HISTORY_KEY =
   "greenlens.scan-history.v1";
@@ -31,7 +38,10 @@ function readHistory(): ScanHistoryItem[] {
     // twice ("LURPAK LURPAK"); every read cleans them, and the next write
     // stores the cleaned title.
     return Array.isArray(parsedHistory)
-      ? (parsedHistory as ScanHistoryItem[]).map((item) =>
+      ? (parsedHistory as ScanHistoryItem[]).flatMap(item => {
+          if (!item || typeof item.id !== "string" || typeof item.barcode !== "string") return [];
+          try { return [safeHistoryItem(item)]; } catch { return []; }
+        }).map((item) =>
           typeof item.productName === "string"
             ? { ...item, productName: collapseRepeatedTitle(item.productName) }
             : item,
@@ -53,6 +63,7 @@ export function getHistory(): ScanHistoryItem[] {
 export function getHistoryItem(
   id: string,
 ): ScanHistoryItem | undefined {
+  if (temporaryResult?.id === id) return temporaryResult;
   return readHistory().find(
     (item) => item.id === id,
   );
@@ -107,6 +118,7 @@ export function deleteHistoryItem(
 
 export function clearHistory(): boolean {
   try {
+    temporaryResult = undefined;
     localStorage.removeItem(HISTORY_KEY);
 
     return true;
@@ -119,8 +131,8 @@ export function getStorageUsage(): {
   items: number;
   approximateKb: number;
 } {
-  const stored =
-    localStorage.getItem(HISTORY_KEY) ?? "";
+  let stored = "";
+  try { stored = localStorage.getItem(HISTORY_KEY) ?? ""; } catch { /* unavailable */ }
 
   return {
     items: readHistory().length,

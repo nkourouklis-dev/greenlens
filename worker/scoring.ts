@@ -17,7 +17,8 @@ import {
   type NutrientReading,
 } from "./nutritionThresholds";
 
-export const scoringVersion = "2026.09.6";
+import { scoringVersion, bandForScore } from "./scoringVersion";
+export { scoringVersion, bandForScore };
 
 export type { ScoreNotice } from "./alcohol";
 
@@ -293,18 +294,6 @@ export function noticesFor(
   return all;
 }
 
-export function bandForScore(score: number): WorkerScore["band"] {
-  return score >= 85
-    ? "excellent"
-    : score >= 70
-      ? "good"
-      : score >= 50
-        ? "moderate"
-        : score >= 30
-          ? "attention"
-          : "high_attention";
-}
-
 /**
  * Turns a finished deduction list into the final score: adds the two
  * shared bonuses, clamps to 0–100 and picks the band.
@@ -555,7 +544,7 @@ export function scoreInterpretation(
       : ruleMatches;
 
   const ingredientDeductions =
-    ruleMatches.length > 0
+    options?.ruleMatches !== undefined
       ? deductionsFromRules(scoredRuleMatches)
       : deductionsFromFindings(analysis);
 

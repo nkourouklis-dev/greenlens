@@ -16,8 +16,6 @@ import {
   updateOcrDraftCategoryOverride,
   updateOcrDraftText,
 } from "../services/captureDraftService";
-import { extractIngredientText } from "../../worker/ingredientText";
-import { inspectNutritionPanel } from "../../worker/nutritionPanel";
 import { detectProductType } from "../../worker/productType";
 import {
   reviewState,
@@ -68,22 +66,7 @@ export default function IngredientsReview() {
   const navigate = useNavigate();
   const draft = getOcrDraft(id);
 
-  const [text, setText] = useState(() => {
-    if (!draft) return "";
-
-    // A photo that also carries the nutrition table keeps it: the table is
-    // what the score's sugar and salt are judged from.
-    if (inspectNutritionPanel(draft.result.rawText).tableDetected) {
-      return draft.result.rawText;
-    }
-
-    const isolated = extractIngredientText(
-      draft.result.rawText,
-      draft.result.confidence,
-    );
-
-    return isolated.ingredientText?.trim() || draft.result.rawText;
-  });
+  const [text, setText] = useState(() => draft?.result.rawText ?? "");
 
   const [categoryOverride, setCategoryOverride] = useState<
     ContentCategory | undefined

@@ -1,6 +1,8 @@
+import { scoringVersion } from "../../worker/scoringVersion";
 import {
   Apple,
   Camera,
+  Keyboard,
   ChevronRight,
   ScanLine,
   ShieldAlert,
@@ -30,13 +32,13 @@ const chips = [
 const steps = [
   {
     icon: Camera,
-    title: "Φωτογράφισε",
-    text: "Το barcode και την ετικέτα με τα συστατικά.",
+    title: "Σκάναρε το barcode",
+    text: "Αν το προϊόν υπάρχει στον κατάλογο, βλέπεις αμέσως το αποτέλεσμα.",
   },
   {
     icon: Sparkles,
-    title: "Ανάλυση",
-    text: "Διαβάζουμε συστατικά, θρεπτικά και πρόσθετα.",
+    title: "Συμπλήρωσε ό,τι λείπει",
+    text: "Φωτογράφισε την ετικέτα και έλεγξε το κείμενο που διαβάσαμε.",
   },
   {
     icon: ShieldCheck,
@@ -67,7 +69,7 @@ function HeroCard() {
   return (
     <div
       aria-hidden
-      className="gl-fade-up relative mx-auto mt-8 h-72 w-full max-w-sm"
+      className="gl-fade-up relative mx-auto mt-3 h-72 w-full max-w-sm"
       style={{ animationDelay: "0.15s" }}
     >
       {/* Mock label being scanned */}
@@ -131,7 +133,7 @@ function HeroCard() {
         </div>
         </div>
         <div>
-          <p className="text-xs font-bold text-emerald-700">Καλή επιλογή</p>
+          <p className="text-xs font-bold text-emerald-700">Καλή βαθμολογία</p>
           <p className="text-[10px] text-ink-faint">Παράδειγμα</p>
         </div>
       </div>
@@ -151,6 +153,7 @@ export default function Home() {
   const history = useMemo(() => getHistory(), []);
   const recent = history.slice(0, 3);
   const scored = history
+    .filter(item => item.analysis?.score?.scoringVersion === scoringVersion)
     .map((item) => item.analysis?.score?.score)
     .filter((score): score is number => typeof score === "number");
   const average = scored.length
@@ -183,10 +186,10 @@ export default function Home() {
         <section className="relative mx-auto max-w-md">
           <p className="gl-fade-up inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-[#a7f3d0] backdrop-blur">
             <span className="h-1.5 w-1.5 rounded-full bg-[#6ee7b7]" />
-            Έλεγχος ετικέτας
+            GreenLens
           </p>
           <h1
-            className="gl-fade-up mt-4 text-[2.75rem] font-extrabold leading-[1.05] tracking-tight"
+            className="gl-fade-up mt-4 text-[clamp(2rem,10vw,2.75rem)] font-extrabold leading-[1.05] tracking-tight"
             style={{ animationDelay: "0.05s" }}
           >
             Σκάναρε<span className="text-[#6ee7b7]">.</span>
@@ -209,11 +212,15 @@ export default function Home() {
           <button
             type="button"
             onClick={() => navigate("/scan")}
-            className="gl-pulse-ring mt-6 flex h-16 w-full items-center justify-center gap-3 rounded-full bg-white px-6 text-lg font-extrabold text-emerald-900 shadow-xl shadow-black/25 transition active:scale-[0.98]"
+            className="gl-pulse-ring mt-5 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-white px-4 text-base font-extrabold text-emerald-900 shadow-xl shadow-black/25 transition active:scale-[0.98]"
           >
             <ScanLine size={24} />
             Σάρωση προϊόντος
           </button>
+
+          <Link to="/scan?manual=1" className="mt-3 flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-white underline-offset-4 hover:underline">
+            <Keyboard size={18} /> Πληκτρολόγηση barcode
+          </Link>
 
           {/* Shows a newcomer what comes out of a scan. Whoever has scanned
               already gets their own products there instead. */}
@@ -223,11 +230,11 @@ export default function Home() {
 
       <section className="mx-auto mt-7 flex max-w-md flex-col gap-7 px-5">
         {/* What it reads */}
-        <div className="-mx-5 flex gap-2.5 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
+        <div className="grid grid-cols-2 gap-2">
           {chips.map(({ icon: Icon, label }) => (
             <span
               key={label}
-              className="flex shrink-0 items-center gap-2 rounded-full border border-line-subtle bg-surface px-4 py-2.5 text-sm font-semibold shadow-sm"
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-full border border-line-subtle bg-surface px-1 py-2.5 text-[13px] font-semibold shadow-sm"
             >
               <Icon size={16} className="text-accent-strong" />
               {label}
@@ -251,7 +258,7 @@ export default function Home() {
 
             {average !== null && (
               <p className="mt-1 text-sm text-ink-faint">
-                {history.length} σαρώσεις · μέσος όρος {average}/100
+                Μέσος όρος {average}/100 · {scored.length} με την τρέχουσα μέθοδο
               </p>
             )}
 
@@ -280,7 +287,7 @@ export default function Home() {
                         )}
                         <span className="truncate">
                           {meta
-                            ? meta.label
+                            ? score != null && item.analysis?.score?.scoringVersion !== scoringVersion ? "Παλαιός βαθμός" : meta.label
                             : item.analysisState === "running"
                               ? "Αναλύεται…"
                               : "Εκκρεμεί ανάλυση"}

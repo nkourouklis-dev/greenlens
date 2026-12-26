@@ -1,35 +1,27 @@
-import { Info } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
 import type { AllergenNotice } from "../types";
 
-/**
- * One line for every declared EU allergen in the product, shown once at the
- * top. This replaces the per-ingredient "Προσοχή σε X · Μπορεί να προκαλέσει
- * αλλεργία" cards, which repeated the same sentence for every allergen and
- * took points off a perfectly ordinary label.
- */
-export default function AllergenNoticeCard(props: {
+export default function AllergenNoticeCard({ notice, cosmetic }: {
   notice: AllergenNotice | null;
+  cosmetic?: boolean;
 }) {
-  const { notice } = props;
-
-  if (!notice || notice.labels.length === 0) {
-    return null;
-  }
-
+  const traces = notice?.traceLabels ?? [];
+  const labels = (notice?.labels ?? []).map((label, index) =>
+    notice?.keys?.[index] === "gluten" && notice.cereals?.length
+      ? "Σιτηρά (" + notice.cereals.join(", ") + ") · ένδειξη γλουτένης" : label);
+  const found = labels.length > 0 || traces.length > 0;
   return (
-    <section className="rounded-xl border border-sky-400/30 bg-sky-400/10 px-4 py-3">
-      <div className="flex items-start gap-2">
-        <Info size={18} className="mt-0.5 shrink-0 text-sky-300" />
-
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-sky-100">
-            Περιέχει γνωστά αλλεργιογόνα
-          </h2>
-
-          <p className="mt-1 text-sm leading-6 text-sky-50">
-            {notice.labels.join(", ")}
-          </p>
-        </div>
+    <section className={found
+      ? "mt-3 flex gap-3 rounded-2xl border border-[#efd9ac] bg-[#fff7e7] p-4 text-amber-50"
+      : "mt-3 flex gap-2 rounded-2xl border border-line-subtle bg-surface p-3 text-ink-muted"}>
+      <ShieldAlert className="mt-0.5 shrink-0" size={19} aria-hidden />
+      <div className="min-w-0 space-y-1 text-sm leading-5">
+        <h2 className="font-bold">{cosmetic ? "Αρωματικές ουσίες" : "Αλλεργιογόνα"}</h2>
+        {labels.length > 0 && <p className="break-words">{labels.join(" · ")}</p>}
+        {traces.length > 0 && <p><strong>Πιθανά ίχνη</strong> · {traces.join(" · ")}</p>}
+        {notice?.conflict && <p className="font-semibold text-red-100">Αντικρουόμενες ενδείξεις για τη γλουτένη.</p>}
+        {!found && <p>Δεν έχουμε επιβεβαιωμένη πληροφορία για αλλεργιογόνα.</p>}
+        <p className="text-[13px] leading-5">Αν έχεις αλλεργία, έλεγξε πάντα τη συσκευασία.</p>
       </div>
     </section>
   );

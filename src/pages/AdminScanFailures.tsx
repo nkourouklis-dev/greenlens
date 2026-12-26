@@ -1,8 +1,9 @@
+import { reportReasons, type ProductReport } from "../../worker/productReports";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import AdminGate from "../components/AdminGate";
 import {
-  listAdminScanFailures,
+  listAdminScanFailures, listReports, resolveReport,
   type AdminScanFailure,
 } from "../services/adminProductsClient";
 
@@ -23,6 +24,14 @@ const CATEGORY_BADGE: Record<string, string> = {
 function AdminScanFailuresContent() {
   const navigate = useNavigate();
 
+  const [reports, setReports] = useState<ProductReport[]>([]);
+  const [reportError, setReportError] = useState("");
+  useEffect(() => {
+    let active = true;
+    listReports().then(rows => { if (active) setReports(rows); })
+      .catch(() => { if (active) setReportError("Δεν φορτώθηκαν οι αναφορές."); });
+    return () => { active = false; };
+  }, []);
   const [failures, setFailures] = useState<AdminScanFailure[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -68,12 +77,28 @@ function AdminScanFailuresContent() {
           ← Πίσω στα προϊόντα
         </button>
 
-        <h1 className="mt-3 text-xl font-bold">Αποτυχίες σάρωσης</h1>
-
+        <h1 className="mt-5 text-xl font-bold">Αναφορές χρηστών</h1>
+        {reportError && <p role="alert">{reportError}</p>}
+        {reports.map(report => (
+          <article key={report.id} className="mt-3 rounded-2xl bg-surface p-4 shadow-sm">
+            <h2 className="font-bold">{reportReasons[report.reason]}</h2>
+            <p className="text-sm">{report.barcode} · {report.score ?? "—"}/100 · {report.version ?? "Άγνωστη έκδοση"} · {report.created_at} UTC</p>
+            <div className="flex flex-wrap justify-between gap-2">
+              <button className="min-h-11 font-semibold text-accent-soft" onClick={() => navigate("/admin/products/" + report.barcode)}>Προϊόν</button>
+              <button className="min-h-11 text-sm" onClick={async () => {
+                if (!window.confirm("Έλεγξες το προϊόν και θέλεις να κλείσεις την αναφορά;")) return;
+                try {
+                  await resolveReport(report.id);
+                  setReports(rows => rows.filter(row => row.id !== report.id));
+                  setReportError("");
+                } catch { setReportError("Η αναφορά δεν έκλεισε."); }
+              }}>Κλείσιμο αναφοράς</button>
+            </div>
+          </article>
+        ))}
+        <h2 className="mt-5 text-xl font-bold">Αποτυχίες σάρωσης</h2>
         <p className="mt-1 text-sm leading-6 text-ink-muted">
-          Κάθε σάρωση που η εφαρμογή αρνήθηκε να βαθμολογήσει, με το κείμενο
-          που διάβασε. Το κείμενο είναι το χρήσιμο κομμάτι: δείχνει αν
-          έφταιγε η φωτογραφία ή ο κώδικας.
+          Καταγραφές διαχείρισης και παλαιότερες σαρώσεις.
         </p>
 
         {isLoading && (

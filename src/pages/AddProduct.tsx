@@ -12,7 +12,7 @@ import {
   markOffHasNutrition,
   saveOcrDraft,
 } from "../services/captureDraftService";
-import { saveHistoryItem } from "../services/historyService";
+import { showResult } from "../services/historyService";
 import { buildAnalysisRecord } from "../services/analysisRecord";
 import type { ScanHistoryItem } from "../types";
 
@@ -98,24 +98,13 @@ export default function AddProduct() {
           : built.result.score.confidence,
       );
 
-      const saved = saveHistoryItem({
+      showResult({
         ...historyItem,
         productId: id,
         analysis,
       });
 
-      if (!saved) {
-        setBuilding(false);
-        setOff(lookup);
-        return;
-      }
-
-      // The record gave data but no picture: ask for the front of the pack
-      // (skippable) so the product has a thumbnail and the catalogue a photo.
-      navigate(
-        `/product-photo?barcode=${encodeURIComponent(barcode)}&offId=${encodeURIComponent(id)}`,
-        { replace: true },
-      );
+      navigate("/product/" + id, { replace: true });
     })();
 
     return () => {
@@ -169,13 +158,13 @@ export default function AddProduct() {
     ? "Βρήκαμε τα συστατικά στο Open Food Facts"
     : nutritionFromOff
       ? "Βρήκαμε τον πίνακα διατροφής στο Open Food Facts"
-      : "Θα χρειαστούν 2 ή 3 φωτογραφίες";
+      : "Ξεκίνα με τα συστατικά";
 
   const nextText = ingredientsFromOff
     ? "Χρειάζεται μόνο φωτογραφία του πίνακα διατροφικής αξίας."
     : nutritionFromOff
       ? "Χρειάζεται μόνο φωτογραφία της λίστας συστατικών."
-      : "Τα συστατικά, ο διατροφικός πίνακας (αν υπάρχει) και η μπροστινή όψη.";
+      : "Για τρόφιμα, πρόσθεσε και τον διατροφικό πίνακα αν υπάρχει. Η μπροστινή όψη είναι προαιρετική.";
 
   const ctaLabel = ingredientsFromOff
     ? "Φωτογράφισε τον πίνακα"
@@ -185,8 +174,8 @@ export default function AddProduct() {
     <main className="min-h-dvh bg-canvas px-4 pb-24 text-ink">
       <FlowHeader
         eyebrow="Νέο προϊόν"
-        title="Δεν το ξέρουμε ακόμα"
-        subtitle="Φωτογράφισε τη συσκευασία και θα έχεις τη βαθμολογία σε λίγο."
+        title="Έλεγχος ετικέτας"
+        subtitle="Αν λείπουν στοιχεία, μπορείς να τα προσθέσεις με φωτογραφία."
       />
 
       <section className="mx-auto flex max-w-md flex-col gap-4">

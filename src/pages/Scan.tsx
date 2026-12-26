@@ -3,18 +3,17 @@ import {
   startBarcodeLoop,
   type BarcodeLoopControls,
 } from "../services/barcodeLoop";
-import { useNavigate } from "react-router-dom";
-import { findProductByBarcode } from "../data/productRepository";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   findByBarcode,
-  saveHistoryItem,
+  showResult,
   updateHistoryItem,
 } from "../services/historyService";
 import { checkCachedProduct } from "../services/analysisClient";
 import { buildAnalysisRecord } from "../services/analysisRecord";
 import ManualBarcodeInput from "../components/ManualBarcodeInput";
 import CameraScreen from "../components/CameraScreen";
-import { Keyboard, Loader2, ScanLine } from "lucide-react";
+import { Barcode, Keyboard, Loader2, ScanLine } from "lucide-react";
 import type { ScanHistoryItem } from "../types";
 import { useCameraViewport } from "../contexts/CameraContext";
 
@@ -28,6 +27,8 @@ import { useCameraViewport } from "../contexts/CameraContext";
 const REQUIRED_CONSECUTIVE_MATCHES = 3;
 
 export default function Scan() {
+  const [params] = useSearchParams();
+  const [isPaused, setIsPaused] = useState(params.get("manual") === "1");
   const {
     containerRef,
     isActive: isCameraActive,
@@ -36,7 +37,7 @@ export default function Scan() {
     stop: stopCamera,
     videoRef,
     videoElement,
-  } = useCameraViewport();
+  } = useCameraViewport(!isPaused);
 
   const controlsRef =
     useRef<BarcodeLoopControls | null>(null);
@@ -73,7 +74,7 @@ export default function Scan() {
 
   // Set when the person chose to type the barcode (camera turned off), so
   // "camera off" reads as a choice, not as a camera still starting up.
-  const [isPaused, setIsPaused] = useState(false);
+
 
   // The catalogue is being asked about a barcode. The ref is what stops a
   // second lookup (state is a render late); two would save the scan twice.
@@ -83,7 +84,7 @@ export default function Scan() {
 
   const navigate = useNavigate();
 
-  const error = cameraError || decodeError;
+  const error = decodeError || (!isPaused && cameraError);
 
   async function startDecoding() {
     if (
@@ -198,7 +199,7 @@ export default function Scan() {
   async function resumeScanning() {
     setIsPaused(false);
     setDecodeError("");
-    await startCamera();
+    if (!isPaused) await startCamera();
   }
 
   function handleBarcode(value: string) {
@@ -242,6 +243,8 @@ export default function Scan() {
 
     try {
       await continueWithBarcode(value);
+    } catch (err) {
+      if (mountedRef.current) setDecodeError(err instanceof Error ? err.message : "Δοκίμασε ξανά.");
     } finally {
       lookingRef.current = false;
       if (mountedRef.current) setIsLooking(false);
@@ -255,34 +258,6 @@ export default function Scan() {
       return;
     }
 
-    const knownProduct =
-      findProductByBarcode(cleanBarcode);
-
-    if (knownProduct) {
-      saveHistoryItem({
-        id: crypto.randomUUID(),
-        barcode: cleanBarcode,
-        status: "known",
-        scannedAt: new Date().toISOString(),
-        productId: knownProduct.id,
-        productName: knownProduct.name,
-        ocrRawText:
-          knownProduct.ingredients.join(", "),
-        userCorrectedText:
-          knownProduct.ingredients.join(", "),
-        ocrConfidence: 1,
-      });
-
-      navigate(`/product/${knownProduct.id}`);
-      return;
-    }
-
-    // Shared product cache: this barcode may already have a complete
-    // analysis on file (from anyone's earlier scan), regardless of whether
-    // it got here via the camera or manual entry — both call this same
-    // function. A miss (including any network/parsing issue —
-    // checkCachedProduct never throws) falls straight through to the
-    // normal "photograph the ingredients" flow below, unchanged.
     const cached =
       await checkCachedProduct(cleanBarcode);
 
@@ -328,8 +303,10 @@ export default function Scan() {
         cached.result.score.confidence,
       );
 
-      saveHistoryItem({
+      showResult({
         ...historyItem,
+        reviewed: cached.reviewed,
+        lastChecked: new Date().toISOString(),
         productId: id,
         analysis,
       });
@@ -380,7 +357,14 @@ export default function Scan() {
   return (
     <CameraScreen
       viewportRef={containerRef}
-      label="Σάρωση barcode"
+      hideVideo={isPaused || !isCameraActive}
+      overlay={isPaused ? (
+        <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-white">
+          <Barcode size={64} strokeWidth={1.4} className="text-[#82ebbe]" />
+          <p className="text-sm text-white/80">Η κάμερα είναι κλειστή</p>
+        </div>
+      ) : null}
+      label={isPaused ? "Πληκτρολόγηση" : "Σάρωση barcode"}
       guide="barcode"
       scanning={isScanning && !barcode}
       hint={
@@ -483,7 +467,7 @@ export default function Scan() {
             className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-semibold text-ink"
           >
             <ScanLine size={16} />
-            {error ? "Δοκιμή ξανά" : "Σάρωση με κάμερα"}
+            {cameraError ? "Δοκιμή κάμερας ξανά" : "Σάρωση με κάμερα"}
           </button>
         </>
       )}

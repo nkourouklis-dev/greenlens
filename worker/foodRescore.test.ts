@@ -19,7 +19,7 @@ import {
  */
 
 const emptyDb: D1Like = {
-  prepare(): D1PreparedStatementLike {
+  prepare(sql: string): D1PreparedStatementLike {
     const statement: D1PreparedStatementLike = {
       bind: () => statement,
       async first<T>() {
@@ -29,6 +29,9 @@ const emptyDb: D1Like = {
         return undefined;
       },
       async all<T>() {
+          if (sql.includes("ik.penalty_points")) return { results: [
+            { alias: "unused", normalized_name: "unused", rule_severity: "caution", penalty_points: 1 },
+          ] as T[] };
         return { results: [] as T[] };
       },
     };

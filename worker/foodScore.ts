@@ -1,3 +1,4 @@
+import { unsupportedMessage } from "./labelSafety";
 /**
  * One score for a food, from whatever evidence exists.
  *
@@ -403,8 +404,17 @@ export function scoreForProductType(
   productType: "food" | "cosmetic" | "unknown",
   input: FoodScoreInput,
 ): FoodWorkerScore {
+  if (productType === "unknown" && !evaluateNutrition(input.nutrition, null).evaluation &&
+      !isPlainWaterLabel(input.ingredientText)) {
+    return insufficientDataScore({
+      confidence: input.ingredientScore?.confidence ?? 0,
+      lowConfidenceReason: null, blockingReasons: [unsupportedMessage],
+      modelReasons: [], notices: [],
+    });
+  }
   if (
     input.ingredientScore !== null &&
+    !isPlainWaterLabel(input.ingredientText) &&
     !isScoredAsFood(productType, input.nutrition)
   ) {
     return input.ingredientScore;

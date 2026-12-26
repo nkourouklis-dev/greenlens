@@ -1,9 +1,9 @@
 # GreenLens — Architecture, History and Working Agreements
 
-Single source of truth for any Claude Code session working on this repo. Snapshot date: **2026-11-11**
-(HEAD `ac0cee6`, 169 commits, first commit 2026-08-28). When this file and the code disagree, the code wins —
-then fix this file. Older Greek docs (`docs/archive/`) are historical snapshots
-from 6 and 13 September; this file supersedes them.
+Local web and Worker changes, 2026-12-26. Deployment and remote data updates are separate.
+For this release, apply migration 0018 to the target database, provision the SCAN_LIMIT binding,
+verify the Worker in staging, then release the matching client. Older Workers may publish photographs
+submitted by consumers. Do not mix the updated consent screen with an older upload handler.
 
 ---
 
@@ -14,8 +14,8 @@ label → OCR → deterministic scoring (0–100) → explanation in Greek. Shop
 nutrition table. A password-protected admin side (PIM) curates the shared catalogue.
 
 Product principles the owner has stated (respect them):
-- **Zero unexpected spend.** Paid scans are hard-blocked at 100 % of budget, warning at 80 %. Fail open only if the
-  counter itself breaks.
+- **Zero unexpected spend.** Paid scans are hard-blocked at 100 % of budget, warning at 80 %. The local Worker reserves each attempt before invoking the provider.
+  A reservation error stops that call. Counts measure attempts, not the final bill.
 - **The score must be explainable and deterministic.** Never take a score or an ingredient name/description from
   free model text. Rules + curated knowledge decide; the model only extracts.
 - **User-visible text is Greek**; code, comments and commits are English.
@@ -107,31 +107,33 @@ data/                greek-products-seed.sql (manual D1 seed, not a migration)
 ### Worker endpoints
 Public: `GET /api/health`, `POST /api/product/identify` (multipart; barcode lookup, then front-photo brand/name),
 `POST /api/ocr/extract` (multipart; Azure OCR, 5 MB image limit), `POST /api/analysis/run` (JSON; classify →
-extract → score → insights; cached per barcode; can run in the background so the next scan starts immediately).
+extract → score → insights). GET /api/product/cache/:barcode serves display fields only.
+The optional refresh=1 skips the scan count. Only an explicit miss starts the new-product flow.
+POST /api/report stores a fixed reason, barcode, score and numeric method version. Admin GET and POST
+/api/admin/reports list and close issues. Reports with matching barcode, reason and method are combined.
 Admin (header `X-Admin-Password`): `/api/admin/products` (+ detail, edit, versions, restore, analyze, rescore,
 photos), `/api/admin/photos/file`, `/api/admin/scan-failures`, `/api/admin/usage`,
 `/api/admin/products/rescore-unverified`, `/api/admin/products/backfill-brands`, `/api/admin/assist`.
 Open Food Facts shortcut (no Azure, no AI): `GET /api/product/off/:barcode` (what OFF holds: `dataAvailability` from `offAvailability.ts`) and
-`POST /api/analysis/from-off` (full result from the record's ingredient list + per-100 table; stored results always win; a photographed scan replaces an unverified `dataSource: "off"` result; no catalogue copy is drafted for it).
+`POST /api/analysis/from-off` (full result from the record's ingredient list + per-100 table; stored results always win; a new photograph creates a private result; no catalogue copy is drafted for it).
 Every response carries `x-request-id`; `wrangler tail` plus stage-timing lines reassemble a whole scan.
 
 ## 5. Core flows
 
 **Consumer scan:** barcode (native `BarcodeDetector` first, ZXing fallback, decode from downscaled frames, 3 matching
-reads) → `identify` → D1 `products` cache hit returns the stored result with **no photography at all** → otherwise
-front photo (identification + catalogue thumbnail) → one back-label photo (ingredients, nutrition, or both) →
-`ocr/extract` → review screen → `analysis/run` → product page. The review screen (`src/utils/reviewState.ts`) shows exactly one verdict (ready / incomplete / table only / nothing usable) with one next step; the category it implies is what the analysis is asked for, and an override is still possible. Verdicts are pinned against real production failures in `worker/fixtures/scanFailures.json`. Camera permission is
-requested once per session. Captures are downscaled to ≤ 2400 px long side, JPEG 0.88 (≈ 1 MB). A gallery picker
+reads) → catalogue → Open Food Facts → ingredient and/or nutrition photo if needed → OCR → review screen → `analysis/run` → product page. The review screen (`src/utils/reviewState.ts`) shows exactly one verdict (ready / incomplete / table only / nothing usable) with one next step; the category it implies is what the analysis is asked for, and an override is still possible. Verdicts are pinned against real production failures in `worker/fixtures/scanFailures.json`. The optional front photo comes last. Manual barcode entry leaves the camera off.
+Consent precedes photo capture and can be withdrawn from Privacy. Public scans stay in local history.
+Only editor front photos are served from the catalogue. Review pre-existing uploads separately. Captures are downscaled to ≤ 2400 px long side, JPEG 0.88 (≈ 1 MB). A gallery picker
 is available wherever a photo is requested. Results carry a share action.
 
 **Open Food Facts skip** (2026-11-11, `AddProduct.tsx`): after a catalogue miss the screen renders at once and asks the Worker what OFF holds. Food with ingredients + complete table → result straight away (history item `dataSource: "off"`, notice with «Διόρθωση / Σκάναρε ετικέτα» → `/add-product?...&manual=1`, which never shortcuts). Ingredients only → only the table photo is asked; table only → the table photo is skipped (`markOffHasNutrition`). Cosmetics (OBF): ingredients alone suffice. OFF/timeout/not found → the flow as before. The OFF cache now keeps `ingredientsText` and `nutriscoreGrade`; rows older than that are refreshed once, only by this path.
 
-**Ingredient analysis has no language model** (`deterministicAnalysis.ts`, 2026-11-07): names come from the label list, ranking from curated rules + `ingredient_knowledge`, summary is a fixed Greek sentence. Catalogue copy (summary/verdict) is drafted after the response via `afterResponse`. Works for food and cosmetic (INCI) lists. Nutrition-only and chemical paths still call Workers AI.
+**Ingredient analysis has no language model** (`deterministicAnalysis.ts`, 2026-11-07): names come from the label list, ranking from curated rules + `ingredient_knowledge`, summary is a fixed Greek sentence. Catalogue copy (summary/verdict) is drafted after the response via `afterResponse`. Works for food and cosmetic (INCI) lists. Nutrition-only extraction can use Workers AI. Chemical analyses receive no grade.
 
 **Content categories** (`contentCategory.ts`): a printed "Συστατικά/Ingredients" heading always routes to `ingredients` (which reads list + table together via `analyzeFoodLabels`); otherwise keyword heuristic, AI fallback, user override →
 `ingredients` | `nutrition` | `chemical_composition` | `unknown`. Each has its own extraction/scoring/insights path
 (water mineral analysis must not be scored with cosmetic-ingredient logic). Content gates reject text with no real
-measurements/ingredients and log the refusal to `scan_failures`.
+measurements/ingredients. Only admin capture logs the refusal to `scan_failures`.
 
 **Scoring** (deterministic; the model never sets points):
 - Cosmetics/ingredients: start at 100, subtract curated rule penalties from `ingredient_knowledge`
@@ -144,14 +146,17 @@ measurements/ingredients and log the refusal to `scan_failures`.
   deduction `15 + 2 × ABV` (cap 80), notes only when ABV is unreadable or ≤ 0.5 %. A nutrition table that fails the
   plausibility check yields no score and asks for a retake — model-copied amounts are never scored.
 - Pack claims (`labelClaims.ts`): "no added sugar / gluten-free / lactose-free / no preservatives-colours / vegan"
-  become positives; a gluten-free claim removes the gluten allergen notice.
+  can appear as positives. A conflicting gluten claim never erases a cereal warning. Precautionary
+  statements are shown separately and removed before scoring. The Worker and client share the
+  score ranges, method version and legacy result checks. No grade is computed without a loaded ruleset.
 - A stored score can be recomputed without re-reading the photo (`rescore.ts`; admin button, plus a bulk rescore of
-  non-verified products that keeps their status).
+  non-verified products that keeps their status). Recomputing clears the editor review flag.
+  Only explicit editor saves set it. A historical verified status alone cannot establish review.
 
 **PIM / catalogue:** `products` row per barcode (status `ai_generated` | `verified`, brand stored apart from name,
 shared photos in R2 with per-barcode slots), `product_versions` append-only history with restore, admin assistant
 that drafts summary/highlights/watch-outs (also auto-applied once on a brand-new product, never sets `verified`,
-refreshes by itself unless a person wrote it). Raw OCR per barcode in `product_ocr`; refusals in `scan_failures`;
+refreshes by itself unless a person wrote it). Admin capture OCR per barcode in `product_ocr`; refusals in `scan_failures`;
 spend in `usage_counters`; OFF responses cached in `openfoodfacts_cache` (schema v2).
 
 ## 6. D1 schema (migrations)
@@ -167,6 +172,7 @@ spend in `usage_counters`; OFF responses cached in `openfoodfacts_cache` (schema
 | 0012, 0014–0016 | Knowledge enrichment (E-numbers, plain-language descriptions, sugar aliases, cosmetic dyes, fixes) |
 | 0013 | `product_ocr` |
 | 0017 | `products.brand` |
+| 0018 | product_reports and unique open issue index |
 
 Migrations are append-only. Never edit an applied one; add the next number.
 
@@ -248,8 +254,8 @@ without scrolling. Client helpers are tested in `tests/` (`npm run app:test`).
   open. Pure olive oils grade C vs OFF's B (pinned in `nutriScore.test.ts` KNOWN_MISMATCHES).
 - The vision fallback for nutrition tables has not been verified on a real photo. Stored scores never update on
   their own; re-run "Ανάλυση"/"Επανυπολογισμός" per product after scoring changes.
-- No rate limiting on the public endpoints was recorded as of 09-14 (budgets are the only guard). Re-check before
-  widening the audience.
+- SCAN_LIMIT throttles identify, OCR, analysis and reports at 30 requests per minute per IP.
+  This is an approximate traffic control, not a per-person allowance. Verify limits in staging.
 
 ## 9. Working agreements for Claude Code sessions
 

@@ -110,6 +110,7 @@ function isSource(value: unknown): value is ProductCacheSource {
 export async function lookupCachedProduct(
   db: D1Like,
   barcode: string,
+  strict = false,
 ): Promise<CachedProduct | null> {
   if (!barcode) {
     return null;
@@ -127,11 +128,13 @@ export async function lookupCachedProduct(
       return null;
     }
 
+    if (row.status === "draft") return null;
     if (
       !isCategory(row.category) ||
       !isStatus(row.status) ||
       !isSource(row.source)
     ) {
+      if (strict) throw new Error("Invalid catalogue entry");
       return null;
     }
 
@@ -140,6 +143,7 @@ export async function lookupCachedProduct(
     try {
       analysisResult = JSON.parse(row.analysis_result);
     } catch {
+      if (strict) throw new Error("Invalid catalogue analysis");
       return null;
     }
 
@@ -154,6 +158,7 @@ export async function lookupCachedProduct(
       scanCount: row.scan_count,
     };
   } catch (caughtError) {
+    if (strict) throw caughtError;
     console.error("product_cache_lookup_failed", {
       message:
         caughtError instanceof Error
@@ -177,7 +182,7 @@ export async function incrementProductScanCount(
   try {
     await db
       .prepare(
-        "UPDATE products SET scan_count = scan_count + 1, updated_at = datetime('now') WHERE barcode = ?",
+        "UPDATE products SET scan_count = scan_count + 1 WHERE barcode = ?",
       )
       .bind(barcode)
       .run();

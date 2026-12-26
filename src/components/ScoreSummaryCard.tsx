@@ -1,51 +1,16 @@
 import { ChevronRight } from "lucide-react";
-import type { IngredientInsight, ScoreBreakdown } from "../types";
+import type { ScoreBreakdown } from "../types";
+import { bandForScore } from "../../worker/scoringVersion";
 import { scoreBandMeta } from "../utils/scoreBand";
 
-/**
- * The first thing on the product page: the score, three sub-scores and a
- * count of what was found, with nothing else to read. Everything that
- * explains the number sits behind "Πώς υπολογίστηκε".
- */
-
 const CARD_BY_BAND: Record<ScoreBreakdown["band"], string> = {
-  excellent: "bg-gradient-to-br from-[#064e3b] to-[#0b9a68]",
-  good: "bg-gradient-to-br from-[#14532d] to-[#3a9a4a]",
-  moderate: "bg-gradient-to-br from-[#92590f] to-[#d99a2b]",
-  attention: "bg-gradient-to-br from-[#9a3c0e] to-[#e0762b]",
-  high_attention: "bg-gradient-to-br from-[#8f1f1a] to-[#d4483f]",
+  excellent: "bg-gradient-to-br from-[#064e3b] to-[#076748]",
+  good: "bg-gradient-to-br from-[#14532d] to-[#22723e]",
+  moderate: "bg-gradient-to-br from-[#92590f] to-[#905510]",
+  attention: "bg-gradient-to-br from-[#9a3c0e] to-[#a94712]",
+  high_attention: "bg-gradient-to-br from-[#8f1f1a] to-[#af332c]",
   insufficient_data: "bg-gradient-to-br from-[#475569] to-[#7c8aa0]",
 };
-
-const SUBTITLE_BY_BAND: Record<ScoreBreakdown["band"], string> = {
-  excellent: "Πολύ καλή επιλογή",
-  good: "Καλή επιλογή",
-  moderate: "Με μέτρο",
-  attention: "Καλύτερα με προσοχή",
-  high_attention: "Πολλές επισημάνσεις",
-  insufficient_data: "",
-};
-
-const SHORT_LABEL_BY_BAND: Record<ScoreBreakdown["band"], string> = {
-  excellent: "Εξαιρετικό",
-  good: "Καλό",
-  moderate: "Μέτριο",
-  attention: "Προσοχή",
-  high_attention: "Χαμηλό",
-  insufficient_data: "",
-};
-
-/** Categories whose members are additives rather than the food itself. */
-const ADDITIVE_CATEGORIES = new Set([
-  "preservative",
-  "colorant",
-  "antioxidant",
-  "humectant",
-  "surfactant",
-  "fragrance",
-]);
-
-const E_NUMBER = /\bE\s?\d{3}/i;
 
 const RING_R = 42;
 const RING_LEN = 2 * Math.PI * RING_R;
@@ -53,17 +18,11 @@ const RING_LEN = 2 * Math.PI * RING_R;
 export interface SubScore {
   label: string;
   value: number;
+  weight: number;
 }
 
-/**
- * The bars under the score. Nutrition and ingredients are the two halves a
- * food's score was blended from; additives are read off the ingredient
- * list, so they are shown for any list we analysed. Absent halves are left
- * out rather than shown as zero.
- */
 export function subScoresFor(
   score: ScoreBreakdown,
-  insights: IngredientInsight[],
 ): SubScore[] {
   const composition = score.composition;
 
@@ -75,47 +34,21 @@ export function subScoresFor(
 
   // A plain water has no nutrition to speak of; its grade is not a bar.
   if (composition.nutrition && score.nutritionEvaluation?.category !== "water") {
-    bars.push({ label: "Θρεπτικά", value: composition.nutrition.score });
+    bars.push({ label: "Θρεπτικά", value: composition.nutrition.score, weight: composition.nutrition.weight });
   }
 
   if (composition.ingredients) {
-    bars.push({ label: "Συστατικά", value: composition.ingredients.score });
-  }
-
-  if (insights.length > 0) {
-    const impact = insights
-      .filter(
-        (insight) =>
-          ADDITIVE_CATEGORIES.has(insight.category) ||
-          E_NUMBER.test(insight.name),
-      )
-      .reduce((total, insight) => total + Math.min(0, insight.scoreImpact), 0);
-
-    bars.push({
-      label: "Πρόσθετα",
-      value: Math.max(0, Math.min(100, Math.round(100 + impact))),
-    });
+    bars.push({ label: "Συστατικά", value: composition.ingredients.score, weight: composition.ingredients.weight });
   }
 
   return bars;
 }
 
-function barColor(value: number): string {
-  if (value >= 70) return "bg-[#2f6b4e]";
-  if (value >= 40) return "bg-[#c58a1b]";
-  return "bg-[#b5372f]";
-}
-
-function valueColor(value: number): string {
-  if (value >= 70) return "text-[#2f6b4e]";
-  if (value >= 40) return "text-[#a8730f]";
-  return "text-[#b5372f]";
-}
-
 export default function ScoreSummaryCard(props: {
   score: ScoreBreakdown;
   bars: SubScore[];
-  counts: { clean: number; caution: number; flagged: number };
+  counts: { clean: number; caution: number };
+  warnings: React.ReactNode;
   analysedCount: number;
   /** Set when half of the label is missing, so the number is capped. */
   partialNote?: string | null;
@@ -133,7 +66,7 @@ export default function ScoreSummaryCard(props: {
   return (
     <section>
       <div
-        className={`relative overflow-hidden rounded-3xl px-5 py-5 text-white shadow-lg ${CARD_BY_BAND[score.band]}`}
+        className={`relative overflow-hidden rounded-3xl px-4 py-4 text-white shadow-lg ${CARD_BY_BAND[score.band]}`}
       >
         <div
           aria-hidden
@@ -150,7 +83,7 @@ export default function ScoreSummaryCard(props: {
 
         <div className="relative flex items-center gap-4">
           <div
-            className="relative h-28 w-28 shrink-0"
+            className="relative h-[5.75rem] w-[5.75rem] shrink-0"
             role="img"
             aria-label={`Βαθμολογία ${score.score} στα 100`}
           >
@@ -186,12 +119,12 @@ export default function ScoreSummaryCard(props: {
           </div>
 
           <div className="min-w-0">
-            <p className="text-2xl font-extrabold leading-tight">
-              {SHORT_LABEL_BY_BAND[score.band] || meta.label}
+            <p className="text-xl font-extrabold leading-tight">
+              {meta.label}
             </p>
 
             <p className="mt-1 text-sm leading-5 text-white/85">
-              {SUBTITLE_BY_BAND[score.band]}
+              Βαθμολογία GreenLens
             </p>
 
             {props.partialNote && (
@@ -203,19 +136,17 @@ export default function ScoreSummaryCard(props: {
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
+      {props.warnings}
+      {(counts.clean > 0 || counts.caution > 0) && <div className="mt-3 flex flex-wrap gap-2">
         {counts.clean > 0 && (
-          <Chip dot="bg-[#2f6b4e]" text={`${counts.clean} καθαρά`} />
+          <Chip dot="bg-[#2f6b4e]" text={`${counts.clean} χωρίς επισήμανση`} />
         )}
 
         {counts.caution > 0 && (
-          <Chip dot="bg-[#c58a1b]" text={`${counts.caution} προσοχή`} />
+          <Chip dot="bg-[#c58a1b]" text={`${counts.caution} για προσοχή`} />
         )}
 
-        {counts.flagged > 0 && (
-          <Chip dot="bg-[#b5372f]" text={`${counts.flagged} επισημασμένα`} />
-        )}
-      </div>
+      </div>}
 
       {props.analysedCount > 0 && (
         <p className="mt-2 px-1 text-xs text-slate-400">
@@ -228,19 +159,22 @@ export default function ScoreSummaryCard(props: {
           <ul className="space-y-3">
             {bars.map((bar) => (
               <li key={bar.label} className="flex items-center gap-3">
-                <span className="w-24 shrink-0 text-sm text-slate-300">
+                <span className="w-[7.5rem] shrink-0 text-sm text-slate-300">
                   {bar.label}
+                  {bars.length > 1 && Number.isFinite(bar.weight) && (
+                    <span className="ml-1 text-xs tabular-nums text-ink-faint">{Math.round(bar.weight * 100)}%</span>
+                  )}
                 </span>
 
                 <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[#e8dfd3]">
                   <span
-                    className={`block h-full rounded-full ${barColor(bar.value)}`}
-                    style={{ width: `${Math.max(3, bar.value)}%` }}
+                    className={`block h-full rounded-full ${scoreBandMeta[bandForScore(bar.value)].dotClass}`}
+                    style={{ width: `${bar.value}%` }}
                   />
                 </span>
 
                 <span
-                  className={`w-8 shrink-0 text-right text-sm font-bold ${valueColor(bar.value)}`}
+                  className={`w-8 shrink-0 text-right text-sm font-bold ${scoreBandMeta[bandForScore(bar.value)].vividTextClass}`}
                 >
                   {bar.value}
                 </span>
@@ -253,11 +187,11 @@ export default function ScoreSummaryCard(props: {
           type="button"
           aria-expanded={props.detailsOpen}
           onClick={props.onToggleDetails}
-          className={`flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-slate-300 ${
+          className={`flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-semibold text-slate-300 ${
             bars.length > 0 ? "mt-4 border-t border-slate-800 pt-3" : ""
           }`}
         >
-          Πώς υπολογίστηκε
+          Πώς βγήκε ο βαθμός
           <ChevronRight
             size={18}
             className={`shrink-0 transition-transform ${props.detailsOpen ? "rotate-90" : ""}`}

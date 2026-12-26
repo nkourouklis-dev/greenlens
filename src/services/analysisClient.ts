@@ -157,15 +157,8 @@ export async function runAnalysis(
   return parseAnalysisApiResult(response);
 }
 
-/**
- * Checks the shared product cache for a barcode *before* the user is asked
- * to photograph anything (see worker/productCache.ts and the
- * /api/product/cache/:barcode endpoint). Deliberately never throws — this
- * is an optional fast path, not a required step, so any network hiccup or
- * unexpected response just means "treat it as a cache miss" and let the
- * caller fall through to the normal photograph-then-analyze flow.
- */
 export interface CachedProductLookup {
+  reviewed: boolean;
   result: AnalysisApiResult;
   /** From the products row, not the analysis envelope. */
   productName: string | null;
@@ -179,106 +172,37 @@ export interface CachedProductLookup {
   dataSource: "off" | null;
 }
 
-/**
- * Asks the catalogue to recompute a product's score from the label text it
- * already holds — no photo, no model — and says whether anything changed.
- * Null when the request could not be made or was refused; callers treat that
- * as "nothing to show", never as an error.
- */
-export async function requestProductRescore(
-  barcode: string,
-): Promise<boolean | null> {
-  if (apiConfigurationError || !barcode.trim()) {
-    return null;
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 60_000);
-
-  try {
-    const response = await fetch(
-      `${apiBaseUrl}/api/product/rescore/${encodeURIComponent(barcode)}`,
-      { method: "POST", signal: controller.signal },
-    );
-
-    if (!response.ok) {
-      return null;
-    }
-
-    const body: unknown = await response.json().catch(() => null);
-
-    return typeof body === "object" &&
-      body !== null &&
-      (body as { changed?: unknown }).changed === true
-      ? true
-      : false;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
+// Only a successful explicit miss may start the photo flow.
 export async function checkCachedProduct(
-  barcode: string,
+  barcode: string, refresh = false,
 ): Promise<CachedProductLookup | null> {
-  if (apiConfigurationError || !barcode.trim()) {
-    return null;
-  }
-
+  const failed = new UserFacingError("Δεν μπορέσαμε να ελέγξουμε τον κατάλογο. Δοκίμασε ξανά.");
+  if (apiConfigurationError || !barcode.trim()) throw failed;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15_000);
-
-  let response: Response;
-
+  let body: unknown;
   try {
-    response = await fetch(
-      `${apiBaseUrl}/api/product/cache/${encodeURIComponent(barcode)}`,
-      { signal: controller.signal },
-    );
-  } catch {
-    return null;
+    const url = new URL("/api/product/cache/" + encodeURIComponent(barcode), apiBaseUrl);
+    if (refresh) url.searchParams.set("refresh", "1");
+    const response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    if (!response.ok) throw failed;
+    body = await response.json();
+  } catch (error) {
+    if (error instanceof UserFacingError) throw error;
+    throw new UserFacingError(networkFailureMessage(error, "catalogue"));
   } finally {
     clearTimeout(timeout);
   }
-
-  if (!response.ok) {
-    return null;
-  }
-
-  const body: unknown = await response.json().catch(() => null);
-
-  if (
-    !body ||
-    typeof body !== "object" ||
-    (body as { found?: unknown }).found !== true
-  ) {
-    return null;
-  }
-
-  const raw = (body as { result?: unknown }).result;
-
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-
-  const parsed = parseAnalysisApiResult(raw as RawAnalysisResponse);
-
-  const envelope = raw as Record<string, unknown>;
-  const meta = body as Record<string, unknown>;
-
-  // parseAnalysisApiResult's `??` defaults only cover a *missing*
-  // top-level field — they don't catch a field that's present but the
-  // wrong shape (e.g. a hand-edited or pre-migration cache row with
-  // `score: {}` or `ingredientInsights: "none"`). A live Worker response
-  // can be trusted not to do that; a persisted D1 row can't, so this is
-  // the extra gate only the cache path needs. Anything that fails it is
-  // treated exactly like a cache miss — never surfaced as an error.
-  if (!isWellFormedAnalysisResult(parsed)) {
-    return null;
-  }
-
+  if (!isPlainObject(body)) throw failed;
+  if (body.found === false) return null;
+  if (body.found !== true || !isPlainObject(body.result)) throw failed;
+  const raw = body.result;
+  const parsed = parseAnalysisApiResult(raw);
+  if (!isWellFormedAnalysisResult(parsed)) throw failed;
+  const meta = body;
+  const envelope = raw;
   return {
+    reviewed: body.reviewed === true,
     result: parsed,
     productName:
       typeof meta.productName === "string" ? meta.productName : null,
@@ -311,6 +235,8 @@ function isValidScore(value: unknown): value is ScoreBreakdown {
 
   return (
     VALID_SCORE_BANDS.has(score.band as string) &&
+    (score.band === "insufficient_data" ? score.score === null :
+      typeof score.score === "number" && score.score >= 0 && score.score <= 100) &&
     typeof score.confidence === "number" &&
     Number.isFinite(score.confidence) &&
     Array.isArray(score.deductions) &&

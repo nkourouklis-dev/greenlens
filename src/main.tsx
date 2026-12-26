@@ -8,7 +8,7 @@ import App from './App.tsx'
 // explicitly opts in via ?debug=1, and initialized before the app renders
 // so it's already capturing console output when the camera flow starts.
 async function initDebugConsoleIfRequested(): Promise<void> {
-  if (new URLSearchParams(window.location.search).get('debug') !== '1') {
+  if (!import.meta.env.DEV || new URLSearchParams(window.location.search).get('debug') !== '1') {
     return
   }
 

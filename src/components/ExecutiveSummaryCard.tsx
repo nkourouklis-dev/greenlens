@@ -19,29 +19,6 @@ export default function ExecutiveSummaryCard(props: {
         </span>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <div className="rounded-xl bg-emerald-500/10 p-3 text-center">
-          <strong className="block text-xl text-emerald-300">
-            {summary.safeIngredients}
-          </strong>
-          <span className="text-xs text-emerald-200">Ασφαλή</span>
-        </div>
-
-        <div className="rounded-xl bg-amber-500/10 p-3 text-center">
-          <strong className="block text-xl text-amber-300">
-            {summary.cautionIngredients}
-          </strong>
-          <span className="text-xs text-amber-200">Προσοχή</span>
-        </div>
-
-        <div className="rounded-xl bg-red-500/10 p-3 text-center">
-          <strong className="block text-xl text-red-300">
-            {summary.highImpactIngredients}
-          </strong>
-          <span className="text-xs text-red-200">Υψηλή προσοχή</span>
-        </div>
-      </div>
-
       {highlights.length > 0 && (
         <ul className="mt-4 space-y-2 text-sm leading-6 text-slate-300">
           {highlights.map((highlight) => (

@@ -295,7 +295,7 @@ function AdminProductsContent() {
             className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-line text-sm font-semibold text-ink-muted"
           >
             <AlertTriangle size={15} />
-            Αποτυχίες
+            Αναφορές και αποτυχίες
           </button>
 
           <button

@@ -380,6 +380,9 @@ const REAL_CONCERN_KEYWORDS = [
 ];
 
 export interface AllergenNotice {
+  traceLabels?: string[];
+  cereals?: string[];
+  conflict?: boolean;
   /**
    * One of the 14 food group keys for a matched food allergen, or the
    * accent-stripped label for a matched EU cosmetic fragrance allergen
@@ -399,7 +402,7 @@ export interface AllergenFindingLike {
 }
 
 const NOTICE_NOTE =
-  "Επίσημα αναγνωρισμένα αλλεργιογόνα της ΕΕ που δηλώνονται κανονικά στην ετικέτα. Είναι πληροφορία για όσους έχουν αλλεργία ή δυσανεξία και δεν μειώνουν τη βαθμολογία.";
+  "Αν έχεις αλλεργία, έλεγξε πάντα τη συσκευασία.";
 
 /** Lowercases and strips accents so Greek and Latin text match the same stems. */
 export function normalizeForMatching(value: string): string {
@@ -615,50 +618,16 @@ export function buildAllergenNotice(
   const groups = new Map<string, string>();
 
   for (const name of candidateNames) {
-    const group = matchAllergenGroup(name);
-
-    if (group) {
-      groups.set(group.key, group.label);
+    const text = normalizeForMatching(name);
+    for (const group of ALLERGEN_GROUPS) {
+      if (group.exclusions && matchesAny(text, group.exclusions)) continue;
+      if (matchesAny(text, group.patterns)) groups.set(group.key, group.label);
     }
   }
 
   addDeclaredAllergens(groups, declaredNames);
 
   return buildNotice(groups);
-}
-
-/**
- * Takes an allergen out of the notice because the pack itself declares the
- * product free of it ("Χωρίς γλουτένη"). The matcher works on words, and a
- * gluten-free bar listing "φυτική ίνα βρώμης" (oat fibre) matched the oat
- * stem and was announced as containing gluten, next to the very claim that
- * says otherwise. A free-from claim is regulated in the EU, so it outranks
- * a stem match; it never removes an allergen the claim does not name.
- */
-export function withoutClaimedFreeGroups(
-  notice: AllergenNotice | null,
-  freeKeys: string[],
-): AllergenNotice | null {
-  if (!notice || freeKeys.length === 0) {
-    return notice;
-  }
-
-  const kept = notice.keys
-    .map((key, index) => ({ key, label: notice.labels[index] }))
-    .filter((entry) => !freeKeys.includes(entry.key));
-
-  if (kept.length === 0) {
-    return null;
-  }
-
-  const labels = kept.map((entry) => entry.label);
-
-  return {
-    ...notice,
-    keys: kept.map((entry) => entry.key),
-    labels,
-    headline: `Περιέχει γνωστά αλλεργιογόνα: ${labels.join(", ")}`,
-  };
 }
 
 /**

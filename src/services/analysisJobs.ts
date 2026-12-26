@@ -132,7 +132,7 @@ async function execute(id: string): Promise<AnalysisOutcome> {
   // ingredient list would be wrong.
   const isAnalyzable =
     text.trim().length > 0 &&
-    (item.mergeWithStored === true ||
+    (item.mergeWithStored === true || !!item.extraLabelTexts?.length ||
       likelyCategory !== "ingredients" ||
       extractIngredientText(text, confidence).isValid);
 

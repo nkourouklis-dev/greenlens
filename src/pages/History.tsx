@@ -1,4 +1,5 @@
-import { ScanLine, Search, Trash2 } from "lucide-react";
+import { scoringVersion } from "../../worker/scoringVersion";
+import { Package, ScanLine, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -21,10 +22,10 @@ function HistoryThumbnail(props: {
     "";
 
   const classes =
-    "h-20 w-20 shrink-0 rounded-2xl bg-slate-800 object-cover";
+    "grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-surface-muted object-contain max-[360px]:h-12 max-[360px]:w-12";
 
   if (!source) {
-    return <span className={classes} />;
+    return <span className={classes}><Package aria-hidden size={24} className="text-ink-faint" /></span>;
   }
 
   return (
@@ -87,17 +88,18 @@ export default function History() {
     ).includes(searchKey(query)),
   );
 
-  const scores = history
+  const current = history.filter(item => item.analysis?.score?.scoringVersion === scoringVersion);
+  const scores = current
     .map((item) => item.analysis?.score?.score)
     .filter((score): score is number => typeof score === "number");
   const average = scores.length
     ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length)
     : null;
-  const goodCount = history.filter((item) => {
+  const goodCount = current.filter((item) => {
     const band = item.analysis?.score?.band;
     return band === "excellent" || band === "good";
   }).length;
-  const attentionCount = history.filter((item) => {
+  const attentionCount = current.filter((item) => {
     const band = item.analysis?.score?.band;
     return band === "attention" || band === "high_attention";
   }).length;
@@ -105,7 +107,7 @@ export default function History() {
   const stats = [
     { label: "Σαρώσεις", value: String(usage.items) },
     { label: "Μέσος όρος", value: average !== null ? String(average) : "–" },
-    { label: "Καλές επιλογές", value: String(goodCount) },
+    { label: "Υψηλοί βαθμοί", value: String(goodCount) },
     { label: "Με προσοχή", value: String(attentionCount) },
   ];
 
@@ -135,15 +137,16 @@ export default function History() {
             Οι σαρώσεις σου, αποθηκευμένες μόνο σε αυτή τη συσκευή.
           </p>
 
+          {history.length > current.length && <p className="mt-1 text-xs text-emerald-50">Τα στατιστικά βαθμών αφορούν μόνο την τρέχουσα μέθοδο.</p>}
           {history.length > 0 && (
-            <div className="mt-5 grid grid-cols-4 gap-2">
+            <div className="mt-5 grid grid-cols-4 gap-2 max-[380px]:grid-cols-2">
               {stats.map(({ label, value }) => (
                 <div
                   key={label}
                   className="rounded-2xl border border-white/15 bg-white/10 px-2 py-2.5 text-center backdrop-blur"
                 >
                   <p className="text-xl font-extrabold leading-none">{value}</p>
-                  <p className="mt-1 text-[10px] font-semibold leading-tight text-emerald-50/70">
+                  <p className="mt-1 text-[11px] font-semibold leading-tight text-emerald-50">
                     {label}
                   </p>
                 </div>
@@ -166,7 +169,7 @@ export default function History() {
               onChange={(event) =>
                 setQuery(event.target.value)
               }
-              placeholder="Αναζήτηση προϊόντος ή barcode"
+              placeholder="Όνομα ή barcode"
               className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-base text-ink shadow-lg shadow-black/20"
             />
           </label>
@@ -232,7 +235,7 @@ export default function History() {
                     />
 
                     <span className="min-w-0 flex-1 py-0.5">
-                      <span className="block truncate text-[15px] font-bold">
+                      <span className="line-clamp-2 break-words text-[15px] font-bold">
                         {item.productName ||
                           "Νέο προϊόν"}
                       </span>
@@ -241,7 +244,7 @@ export default function History() {
                         {item.barcode}
                       </span>
 
-                      <span className="mt-2 flex items-center gap-2">
+                      <span className="mt-2 flex flex-wrap items-center gap-2">
                         {meta ? (
                           <span
                             className={`inline-flex items-center gap-1.5 rounded-full bg-slate-800 px-2 py-1 text-[11px] font-semibold ${meta.vividTextClass}`}
@@ -249,7 +252,7 @@ export default function History() {
                             <span
                               className={`h-1.5 w-1.5 rounded-full ${meta.dotClass}`}
                             />
-                            {meta.label}
+                            {numericScore != null && item.analysis?.score?.scoringVersion !== scoringVersion ? "Παλαιός βαθμός" : meta.label}
                           </span>
                         ) : (
                           <span className="text-xs text-slate-500">

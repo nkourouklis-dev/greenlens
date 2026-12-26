@@ -708,3 +708,15 @@ export async function assistReport(
 
   return body.assistant;
 }
+
+export async function listReports() {
+  const data = await adminRequest<{ reports: import("../../worker/productReports").ProductReport[] }>(
+    "/api/admin/reports", {}, "Δεν φορτώθηκαν οι αναφορές.",
+  );
+  return data.reports;
+}
+
+export async function resolveReport(id: number) {
+  return adminRequest("/api/admin/reports",
+    { method: "POST", body: JSON.stringify({ id }) }, "Η αναφορά δεν έκλεισε.");
+}

@@ -186,7 +186,7 @@ export async function listProductPhotos(
       r2Key: row.r2_key,
       uploadedAt: row.uploaded_at,
       uploadedBy:
-        row.uploaded_by === "user_scan" ? "user_scan" : "admin_capture",
+        row.uploaded_by === "admin_capture" ? "admin_capture" : "user_scan",
     }));
 }
 
@@ -203,7 +203,7 @@ export async function hasProductPhoto(
   try {
     const row = await db
       .prepare(
-        "SELECT 1 AS present FROM product_photos WHERE barcode = ? LIMIT 1",
+        "SELECT 1 AS present FROM product_photos WHERE barcode = ? AND uploaded_by = 'admin_capture' AND photo_type = 'front' LIMIT 1",
       )
       .bind(barcode)
       .first<{ present: number }>();

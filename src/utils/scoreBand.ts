@@ -19,39 +19,39 @@ export const scoreBandMeta: Record<
   }
 > = {
   excellent: {
-    label: "Εξαιρετική επιλογή",
+    label: "Εξαιρετική",
     textClass: "text-emerald-300",
     borderClass: "border-emerald-400/40",
     dotClass: "bg-emerald-500",
-    vividTextClass: "text-emerald-600",
+    vividTextClass: "text-[#056046]",
   },
   good: {
-    label: "Καλή επιλογή",
-    textClass: "text-green-300",
+    label: "Καλή",
+    textClass: "text-[#216337]",
     borderClass: "border-green-400/40",
     dotClass: "bg-green-500",
-    vividTextClass: "text-green-600",
+    vividTextClass: "text-[#216337]",
   },
   moderate: {
-    label: "Μέτρια επιλογή",
+    label: "Μέτρια",
     textClass: "text-yellow-200",
     borderClass: "border-yellow-400/40",
     dotClass: "bg-amber-500",
-    vividTextClass: "text-amber-600",
+    vividTextClass: "text-[#834d06]",
   },
   attention: {
     label: "Χρειάζεται προσοχή",
     textClass: "text-orange-300",
     borderClass: "border-orange-400/40",
     dotClass: "bg-orange-500",
-    vividTextClass: "text-orange-600",
+    vividTextClass: "text-[#973c0c]",
   },
   high_attention: {
     label: "Πολλές επισημάνσεις",
     textClass: "text-red-300",
     borderClass: "border-red-400/40",
     dotClass: "bg-red-500",
-    vividTextClass: "text-red-600",
+    vividTextClass: "text-[#a01d22]",
   },
   insufficient_data: {
     label: "Ανεπαρκή στοιχεία",

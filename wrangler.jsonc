@@ -19,6 +19,9 @@
       "bucket_name": "greenlens-photos"
     }
   ],
+  "ratelimits": [
+    { "name": "SCAN_LIMIT", "namespace_id": "26122601", "simple": { "limit": 30, "period": 60 } }
+  ],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
