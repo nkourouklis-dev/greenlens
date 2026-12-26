@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+dist-app
 *.local
 stats.html
 .wrangler/
@@ -30,6 +31,16 @@ worker/worker-configuration.d.ts
 .env
 .env.*
 !.env.example
+# Public address only, no secrets
+!.env.app
 
 # Local exports
 portfolio-export/
+
+# Signing
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+keystore.properties

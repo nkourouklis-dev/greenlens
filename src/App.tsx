@@ -19,15 +19,9 @@ const IngredientsReview = lazy(() => import("./pages/IngredientsReview"));
 const AnalysisRun = lazy(() => import("./pages/AnalysisRun"));
 const About = lazy(() => import("./pages/About"));
 const Privacy = lazy(() => import("./pages/Privacy"));
-const AdminCapture = lazy(() => import("./pages/AdminCapture"));
-const AdminProducts = lazy(() => import("./pages/AdminProducts"));
-const AdminScanFailures = lazy(
-  () => import("./pages/AdminScanFailures"),
-);
-const AdminUsage = lazy(() => import("./pages/AdminUsage"));
-const AdminProductDetail = lazy(
-  () => import("./pages/AdminProductDetail"),
-);
+// The store apps are for shoppers: the admin pages are not built into them
+// (written out, not isApp, so the bundler can drop the import).
+const AdminRoutes = import.meta.env.VITE_NATIVE === "1" ? null : lazy(() => import("./pages/AdminRoutes"));
 
 function PageFallback() {
   return (
@@ -70,24 +64,7 @@ export default function App() {
               <Route path="/history" element={<History />} />
               <Route path="/about" element={<About />} />
               <Route path="/privacy" element={<Privacy />} />
-              <Route path="/admin/capture" element={<AdminCapture />} />
-              <Route path="/admin" element={<AdminProducts />} />
-              <Route
-                path="/admin/scan-failures"
-                element={<AdminScanFailures />}
-              />
-              <Route
-                path="/admin/usage"
-                element={<AdminUsage />}
-              />
-              <Route
-                path="/admin/products"
-                element={<AdminProducts />}
-              />
-              <Route
-                path="/admin/products/:barcode"
-                element={<AdminProductDetail />}
-              />
+              {AdminRoutes && <Route path="/admin/*" element={<AdminRoutes />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

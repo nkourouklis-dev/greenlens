@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isApp } from "../native/runtime";
 import type { ScoreBreakdown } from "../types";
 
 type ShareScanButtonProps = {
@@ -77,9 +78,17 @@ export default function ShareScanButton({
   async function share() {
     const text = buildShareText();
 
+    if (isApp) {
+      try {
+        const { shareText } = await import("../native/device");
+        await shareText(productName?.trim() || "GreenLens", `${text}\nΣάρωσε κι εσύ: ${GREENLENS_URL}`);
+        return;
+      } catch { /* fall through to the clipboard */ }
+    }
+
     // navigator.share must be called directly from the click handler,
     // otherwise iOS Safari blocks it as a non-user gesture.
-    if (typeof navigator !== "undefined" && navigator.share) {
+    if (!isApp && typeof navigator !== "undefined" && navigator.share) {
       try {
         // The link goes inside `text`, not in a separate `url` field: many
         // targets (WhatsApp, Messenger, some Android apps) send only the

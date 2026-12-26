@@ -15,6 +15,7 @@ import ManualBarcodeInput from "../components/ManualBarcodeInput";
 import CameraScreen from "../components/CameraScreen";
 import { Barcode, Keyboard, Loader2, ScanLine } from "lucide-react";
 import type { ScanHistoryItem } from "../types";
+import { isApp } from "../native/runtime";
 import { useCameraViewport } from "../contexts/CameraContext";
 
 // How many consecutive frame decodes must agree on the same value before a
@@ -28,7 +29,10 @@ const REQUIRED_CONSECUTIVE_MATCHES = 3;
 
 export default function Scan() {
   const [params] = useSearchParams();
-  const [isPaused, setIsPaused] = useState(params.get("manual") === "1");
+  const wantsManual = params.get("manual") === "1";
+  // The apps scan with the phone's own scanner, so the in-page camera never
+  // opens there and this page is what stays behind it.
+  const [isPaused, setIsPaused] = useState(isApp || wantsManual);
   const {
     containerRef,
     isActive: isCameraActive,
@@ -81,6 +85,7 @@ export default function Scan() {
   const [isLooking, setIsLooking] = useState(false);
   const lookingRef = useRef(false);
   const mountedRef = useRef(true);
+  const scannerOpenRef = useRef(false);
 
   const navigate = useNavigate();
 
@@ -196,7 +201,26 @@ export default function Scan() {
     stopCamera();
   }
 
+  async function openPhoneScanner() {
+    if (scannerOpenRef.current) return;
+    scannerOpenRef.current = true;
+    setDecodeError("");
+    try {
+      const { scanBarcode } = await import("../native/device");
+      const value = await scanBarcode();
+      if (value && mountedRef.current) {
+        setManualBarcode(value);
+        handleBarcode(value);
+      }
+    } catch (scanError) {
+      if (mountedRef.current) setDecodeError(scanError instanceof Error ? scanError.message : "Δοκίμασε ξανά.");
+    } finally {
+      scannerOpenRef.current = false;
+    }
+  }
+
   async function resumeScanning() {
+    if (isApp) return openPhoneScanner();
     setIsPaused(false);
     setDecodeError("");
     if (!isPaused) await startCamera();
@@ -218,7 +242,7 @@ export default function Scan() {
       updateHistoryItem(previousScan.id, {
         scannedAt: new Date().toISOString(),
       });
-      navigate(`/product/${previousScan.id}`);
+      navigate(`/product/${previousScan.id}`, { replace: isApp });
       return;
     }
 
@@ -311,7 +335,7 @@ export default function Scan() {
         analysis,
       });
 
-      navigate(`/product/${id}`);
+      navigate(`/product/${id}`, { replace: isApp });
       return;
     }
 
@@ -319,6 +343,7 @@ export default function Scan() {
       `/add-product?barcode=${encodeURIComponent(
         cleanBarcode,
       )}`,
+      { replace: isApp },
     );
   }
 
@@ -346,6 +371,7 @@ export default function Scan() {
 
   useEffect(() => {
     mountedRef.current = true;
+    if (isApp && !wantsManual) void openPhoneScanner();
 
     return () => {
       mountedRef.current = false;
@@ -457,7 +483,7 @@ export default function Scan() {
             label="Γράψε τον αριθμό κάτω από το barcode"
             hint=""
             busy={isLooking}
-            autoFocus={isPaused}
+            autoFocus={isApp ? wantsManual : isPaused}
           />
 
           <button

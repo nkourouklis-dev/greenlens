@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Image as ImageIcon, Loader2, RotateCcw } from "lucide-react";
+import { Camera as CameraIcon, Image as ImageIcon, Loader2, RotateCcw } from "lucide-react";
 import { Link } from "react-router-dom";
 import CameraScreen from "./CameraScreen";
 import {
@@ -7,6 +7,7 @@ import {
   getVisibleSourceRect,
   useCameraViewport,
 } from "../contexts/CameraContext";
+import { isApp } from "../native/runtime";
 import { usePhotoFilePicker } from "../hooks/usePhotoFilePicker";
 import { givePhotoConsent, hasPhotoConsent } from "../services/photoConsent";
 
@@ -110,7 +111,7 @@ export default function PhotoCapture({
     error: cameraError,
     captureFrame,
     videoRef,
-  } = useCameraViewport(consented);
+  } = useCameraViewport(consented && !isApp);
 
   const guideRef = useRef<HTMLDivElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -118,6 +119,7 @@ export default function PhotoCapture({
   const [isCapturing, setIsCapturing] = useState(false);
   const [isBlurry, setIsBlurry] = useState(false);
   const [captureError, setCaptureError] = useState(false);
+  const [phoneError, setPhoneError] = useState("");
   const [seemsTooFar, setSeemsTooFar] = useState(false);
   const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -223,7 +225,27 @@ export default function PhotoCapture({
   // that is still being initialised.
   const filePicker = usePhotoFilePicker(acceptFile);
 
+  // The apps use the phone's camera app and photo picker: they focus on small
+  // print by themselves and hand over only the photo that was chosen.
+  async function fromPhone(source: "camera" | "gallery") {
+    if (isCapturing) return;
+    setIsCapturing(true);
+    setPhoneError("");
+    try {
+      const device = await import("../native/device");
+      const photo = await (source === "camera" ? device.takePhoto() : device.choosePhoto());
+      if (photo) acceptFile(photo);
+    } catch (caught) {
+      setPhoneError(caught instanceof Error ? caught.message : "Δοκίμασε ξανά.");
+    } finally {
+      setIsCapturing(false);
+    }
+  }
+
+  const openGallery = isApp ? () => void fromPhone("gallery") : filePicker.open;
+
   function retake() {
+    if (isApp) return void fromPhone("camera");
     setFile(null);
     setIsBlurry(false);
     setPreviewUrl((currentPreviewUrl) => {
@@ -237,7 +259,9 @@ export default function PhotoCapture({
       {icon === "list" && <ListFrameIcon />}
       {icon === "pack" && <PackFrameIcon />}
       <p>
-        {cameraError
+        {isApp
+          ? hint
+          : cameraError
           ? "Η κάμερα δεν είναι διαθέσιμη. Διάλεξε μια φωτογραφία από τη συσκευή."
           : "Άνοιγμα κάμερας..."}
       </p>
@@ -275,7 +299,7 @@ export default function PhotoCapture({
         ) : null
       }
     >
-      {consented && filePicker.input}
+      {consented && !isApp && filePicker.input}
 
       {!consented ? (
         <>
@@ -331,6 +355,7 @@ export default function PhotoCapture({
             </p>
           )}
 
+          {phoneError && <p role="alert" className={errorBox}>{phoneError}</p>}
           {error && <p className={errorBox}>{error}</p>}
 
           <button
@@ -348,7 +373,7 @@ export default function PhotoCapture({
               <RotateCcw size={16} />
               Νέα λήψη
             </button>
-            <button type="button" onClick={filePicker.open} disabled={isSaving} className={secondaryButton}>
+            <button type="button" onClick={openGallery} disabled={isSaving} className={secondaryButton}>
               <ImageIcon size={16} />
               Από συλλογή
             </button>
@@ -377,16 +402,35 @@ export default function PhotoCapture({
           </div>
 
           {cameraError && <p className={errorBox}>{cameraError}</p>}
+          {phoneError && <p role="alert" className={errorBox}>{phoneError}</p>}
           {captureError && (
             <p className={errorBox}>Η λήψη απέτυχε. Δοκίμασε ξανά.</p>
           )}
           {error && <p className={errorBox}>{error}</p>}
 
-          {isCameraActive ? (
+          {isApp ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void fromPhone("camera")}
+                disabled={isCapturing}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent transition active:scale-[0.99] disabled:opacity-60"
+              >
+                <CameraIcon size={20} />
+                Άνοιγμα κάμερας
+              </button>
+              <div className="flex">
+                <button type="button" onClick={openGallery} disabled={isCapturing} className={secondaryButton}>
+                  <ImageIcon size={16} />
+                  Από συλλογή
+                </button>
+              </div>
+            </>
+          ) : isCameraActive ? (
             <div className="flex items-center justify-between px-2">
               <button
                 type="button"
-                onClick={filePicker.open}
+                onClick={openGallery}
                 aria-label="Επιλογή από αρχείο ή συλλογή"
                 className="flex h-12 w-12 items-center justify-center rounded-xl border border-line bg-surface text-ink transition active:scale-95"
               >
@@ -412,7 +456,7 @@ export default function PhotoCapture({
                is the primary action. */
             <button
               type="button"
-              onClick={filePicker.open}
+              onClick={openGallery}
               className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-accent px-5 text-base font-bold text-on-accent"
             >
               <ImageIcon size={20} />

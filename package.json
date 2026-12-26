@@ -1,11 +1,13 @@
 {
   "name": "greenlens",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "app:build": "tsc -b && vite build --mode app --outDir dist-app --emptyOutDir",
+    "app:sync": "npm run app:build && cap sync",
     "lint": "oxlint",
     "preview": "vite preview",
     "worker:typecheck": "wrangler types worker/worker-configuration.d.ts && tsc -p worker/tsconfig.json",
@@ -13,6 +15,15 @@
     "app:test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/barcode-scanner": "^4.1.0",
+    "@capacitor/camera": "^9.0.2",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/share": "^9.0.3",
     "@tailwindcss/vite": "^4.3.3",
     "@zxing/browser": "^0.2.1",
     "eruda": "^3.4.3",
@@ -23,6 +34,7 @@
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",

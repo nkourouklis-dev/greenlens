@@ -624,7 +624,7 @@ async function runProductPhoto(
     );
   }
 
-  const chosen = photos.find(photo => photo.photoType === "front" && photo.uploadedBy === "admin_capture");
+  const chosen = photos.find(photo => photo.photoType === "front" && photo.approved);
 
   if (!chosen) {
     return error(

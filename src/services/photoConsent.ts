@@ -1,9 +1,11 @@
+import { appStorage } from "./appStorage";
+
 const CONSENT_KEY = "greenlens.photo-consent.v2";
 
 /** True once the person has agreed to how label photos are used. */
 export function hasPhotoConsent(): boolean {
   try {
-    return localStorage.getItem(CONSENT_KEY) !== null;
+    return appStorage.getItem(CONSENT_KEY) !== null;
   } catch {
     return false;
   }
@@ -11,7 +13,7 @@ export function hasPhotoConsent(): boolean {
 
 export function givePhotoConsent(): void {
   try {
-    localStorage.setItem(CONSENT_KEY, new Date().toISOString());
+    appStorage.setItem(CONSENT_KEY, new Date().toISOString());
   } catch {
     // Storage unavailable: the question is simply asked again next time.
   }
@@ -19,7 +21,7 @@ export function givePhotoConsent(): void {
 
 export function revokePhotoConsent(): boolean {
   try {
-    localStorage.removeItem(CONSENT_KEY);
+    appStorage.removeItem(CONSENT_KEY);
     return true;
   } catch {
     return false;

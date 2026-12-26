@@ -96,7 +96,7 @@ export const chemicalMessage = "Η χημική ανάλυση δεν βαθμο
 
 export function outsideScope(text: string): boolean {
   const folded = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  return /(?:μασωμεν\p{L}*\s+δισκι|δισκια\s+\d|φαρμακευτικο προιον|συμπληρωμα διατροφησ?|απορρυπαντικ|(?:επιφανειοδραστικ|τασιενεργ)\p{L}*|απολυμαντικ\p{L}* παραγοντ|αναπνεετε (?:το )?(?:αερολυμα|σπρει)|απο στοματος χρηση|πανακια καθαρισμου|καθαριστικο (?:γενικησ?|επιφανει|πολλαπλων)|εντομοαπωθητικ|βιοκτονο|δεν εχει θεσπισθει σηπ|\b(?:detergent|anionic surfactants?|poison cent(?:er|re)|live bacterial strains?|multi[- ]strain|dishwashing|insect repellent|laundry|cleaning wipes|chewable tablets?|medicinal product|dietary supplement|food supplement)\b)/u.test(folded);
+  return /(?:μασωμεν\p{L}*\s+δισκι|δισκια\s+\d|φαρμακευτικο προιον|συμπληρωμα διατροφησ?|απορρυπαντικ|(?:επιφανειοδραστικ|τασιενεργ)\p{L}*|απολυμαντικ\p{L}* παραγοντ|αναπνεετε (?:το )?(?:αερολυμα|σπρει)|απο στοματος χρηση|πανακια (?:καθαρισμου|επιφανει)|καθαριστικο (?:γενικησ?|επιφανει|πολλαπλων|φακων)|εντομοαπωθητικ|βιοκτονο|δεν εχει θεσπισθει σηπ|\b(?:detergent|anionic surfactants?|poison cent(?:er|re)|live bacterial strains?|multi[- ]strain|dishwashing|insect repellent|laundry|lens cleaner|cleaning wipes|chewable tablets?|medicinal product|dietary supplement|food supplement)\b)/u.test(folded);
 }
 
 export function invalidResultReason(category: string, type: string, title: string, value: number | null, nutrition: boolean) {

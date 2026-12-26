@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
+import { isApp } from './native/runtime'
 
 // Temporary on-device debug console. Dynamically imported so it never
 // ships in the normal production bundle — only loaded when a tester
@@ -15,6 +16,8 @@ async function initDebugConsoleIfRequested(): Promise<void> {
   const eruda = (await import('eruda')).default
   eruda.init()
 }
+
+if (isApp) await (await import('./native/device')).startDevice().catch((error) => console.error('device_start_failed', error))
 
 await initDebugConsoleIfRequested()
 

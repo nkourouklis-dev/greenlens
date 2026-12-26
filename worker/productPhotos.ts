@@ -38,6 +38,8 @@ export interface ProductPhotoRow {
   r2Key: string;
   uploadedAt: string;
   uploadedBy: PhotoSource;
+  /** Only an approved front photo is ever served to the public. */
+  approved: boolean;
 }
 
 interface RawPhotoRow {
@@ -47,6 +49,7 @@ interface RawPhotoRow {
   r2_key: string;
   uploaded_at: string;
   uploaded_by: string | null;
+  approved: number;
 }
 
 export function isPhotoType(value: unknown): value is PhotoType {
@@ -78,13 +81,15 @@ export async function insertProductPhoto(
 ): Promise<void> {
   await db
     .prepare(
-      "INSERT INTO product_photos (barcode, photo_type, r2_key, uploaded_by) VALUES (?, ?, ?, ?)",
+      "INSERT INTO product_photos (barcode, photo_type, r2_key, uploaded_by, approved) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(
       params.barcode,
       params.photoType,
       params.r2Key,
       params.uploadedBy ?? "admin_capture",
+      // An editor's own photo is approved by being taken.
+      (params.uploadedBy ?? "admin_capture") === "admin_capture" ? 1 : 0,
     )
     .run();
 }
@@ -167,7 +172,7 @@ export async function listProductPhotos(
 ): Promise<ProductPhotoRow[]> {
   const { results } = await db
     .prepare(
-      "SELECT id, barcode, photo_type, r2_key, uploaded_at, uploaded_by FROM product_photos WHERE barcode = ? ORDER BY uploaded_at DESC, id DESC",
+      "SELECT id, barcode, photo_type, r2_key, uploaded_at, uploaded_by, approved FROM product_photos WHERE barcode = ? ORDER BY uploaded_at DESC, id DESC",
     )
     .bind(barcode)
     .all<RawPhotoRow>();
@@ -187,6 +192,7 @@ export async function listProductPhotos(
       uploadedAt: row.uploaded_at,
       uploadedBy:
         row.uploaded_by === "admin_capture" ? "admin_capture" : "user_scan",
+      approved: row.approved === 1,
     }));
 }
 
@@ -203,7 +209,7 @@ export async function hasProductPhoto(
   try {
     const row = await db
       .prepare(
-        "SELECT 1 AS present FROM product_photos WHERE barcode = ? AND uploaded_by = 'admin_capture' AND photo_type = 'front' LIMIT 1",
+        "SELECT 1 AS present FROM product_photos WHERE barcode = ? AND approved = 1 AND photo_type = 'front' LIMIT 1",
       )
       .bind(barcode)
       .first<{ present: number }>();

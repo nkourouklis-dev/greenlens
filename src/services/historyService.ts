@@ -2,6 +2,7 @@ import { safeHistoryItem } from "./safeHistoryItem";
 import type { ScanHistoryItem } from "../types";
 import { collapseRepeatedTitle } from "../utils/productTitle";
 import { persistHistory } from "./historyStorage";
+import { appStorage } from "./appStorage";
 
 // An unavailable storage area must not turn a successful lookup into a 404.
 let temporaryResult: ScanHistoryItem | undefined;
@@ -25,7 +26,7 @@ const OCR_IMAGE_QUALITY = 0.9;
 function readHistory(): ScanHistoryItem[] {
   try {
     const storedHistory =
-      localStorage.getItem(HISTORY_KEY);
+      appStorage.getItem(HISTORY_KEY);
 
     if (!storedHistory) {
       return [];
@@ -74,7 +75,7 @@ function writeHistory(
   currentId: string | null,
 ): boolean {
   return persistHistory(history, currentId, (json) =>
-    localStorage.setItem(HISTORY_KEY, json),
+    appStorage.setItem(HISTORY_KEY, json),
   );
 }
 
@@ -119,7 +120,7 @@ export function deleteHistoryItem(
 export function clearHistory(): boolean {
   try {
     temporaryResult = undefined;
-    localStorage.removeItem(HISTORY_KEY);
+    appStorage.removeItem(HISTORY_KEY);
 
     return true;
   } catch {
@@ -132,7 +133,7 @@ export function getStorageUsage(): {
   approximateKb: number;
 } {
   let stored = "";
-  try { stored = localStorage.getItem(HISTORY_KEY) ?? ""; } catch { /* unavailable */ }
+  try { stored = appStorage.getItem(HISTORY_KEY) ?? ""; } catch { /* unavailable */ }
 
   return {
     items: readHistory().length,

@@ -1,0 +1,11 @@
+{
+  "appId": "com.stoaops.greenlens",
+  "appName": "GreenLens",
+  "webDir": "dist-app",
+  "backgroundColor": "#F4F6F3",
+  "ios": { "contentInset": "never" },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "SystemBars": { "style": "LIGHT", "initialViewportFitValueHint": "cover" }
+  }
+}
