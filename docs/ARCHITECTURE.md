@@ -124,7 +124,7 @@ Every response carries `x-request-id`; `wrangler tail` plus stage-timing lines r
 in `src/native/device.ts`: the native barcode scanner, camera app, photo picker, share sheet and the history files
 (`src/services/appStorage.ts`, two files written in turn, excluded from cloud backup). The apps call the Worker from
 `capacitor://localhost` and `https://localhost`, both listed whole in `worker/cors.ts`. iOS 1.0.0 (1) archives and
-exports for the App Store. Android is parked: the project exists but has not been built or tested.
+exports for the App Store. Android is parked: the project builds a debug APK but has never been run.
 A catalogue photo is public only when `product_photos.approved = 1` (migration 0020).
 
 ## 5. Core flows
