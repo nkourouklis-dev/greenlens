@@ -25,16 +25,48 @@ const WATER_WORDS = new Set([
   "ασβεστιο", "μαγνησιο", "νατριο", "καλιο", "υδρογονανθρακικα", "χλωριον",
   "θειικα", "νιτρικα", "πυριτιο", "φθοριο",
   "ca", "mg", "na", "k", "cl", "f", "so4", "no3", "hco3", "sio2", "co2",
+  "πηγης", "επιτραπεζιο", "εμφιαλωμενο",
   "carbonated", "sparkling", "αεριουχο", "διοξειδιο", "ανθρακα", "του", "of", "and", "και",
 ]);
 
-/** A measured analysis report: a heading naming it, and mg/L figures. */
-function looksLikeWaterAnalysis(folded: string): boolean {
+/** The minerals a water label lists, by symbol or name. */
+const MINERALS = [
+  "ca|calcium|ασβεστιο",
+  // Not the "mg" of "mg/l".
+  "mg(?!\\s?/)|magnesium|μαγνησιο",
+  "na|sodium|νατριο",
+  "k|potassium|καλιο",
+  "hco|hco3|bicarbonates?|(?:οξινα|υδρογονο) ?ανθρακικα",
+  "so4|sul(?:ph|f)ates?|θειικα",
+  "cl|chlorides?|χλωριον?|χλωριουχα",
+  "no3|nitrates?|νιτρικα",
+].map((names) => new RegExp(`(?<!\\p{L})(?:${names})(?!\\p{L})`, "u"));
+
+const ANALYSIS_NAMES =
+  /(chemical analysis|water analysis|typical analysis|mineral analysis|χημικη (αναλυση|συσταση)|μεταλλικο νερο|mineral water|spring water|νερο πηγης|επιτραπεζιο νερο)/;
+
+function isWaterAnalysisText(folded: string): boolean {
+  // Always per litre: this is what keeps a pet food's "chemical composition"
+  // or a fortified food's minerals out.
+  if (!/mg\s?\/\s?l/.test(folded)) {
+    return false;
+  }
+
+  if (/(chemical analysis|χημικη αναλυση)/.test(folded) && /\b(ca|mg|na)\b/.test(folded)) {
+    return true;
+  }
+
+  // Real tables print the unit once in a heading, write ions as "Ca++", or
+  // name them in Greek; three distinct minerals are what identify them.
   return (
-    /(chemical analysis|χημικη αναλυση)/.test(folded) &&
-    /mg\s?\/\s?l/.test(folded) &&
-    /\b(ca|mg|na)\b/.test(folded)
+    ANALYSIS_NAMES.test(folded) &&
+    MINERALS.filter((mineral) => mineral.test(folded)).length >= 3
   );
+}
+
+/** A photographed mineral analysis of a water. */
+export function isWaterAnalysis(text: string): boolean {
+  return isWaterAnalysisText(fold(text));
 }
 
 function isMineralList(folded: string): boolean {
@@ -47,6 +79,15 @@ function isMineralList(folded: string): boolean {
   );
 }
 
+/** What the label calls this water, as the one item of its ingredient list. */
+export function waterName(texts: string[]): string {
+  const folded = fold(texts.join(" "));
+
+  if (/μεταλλικ|mineral/.test(folded)) return "Φυσικό μεταλλικό νερό";
+  if (/πηγης|spring/.test(folded)) return "Φυσικό νερό πηγής";
+  return "Εμφιαλωμένο νερό";
+}
+
 export function isPlainWaterLabel(text: string | null | undefined): boolean {
   if (!text) {
     return false;
@@ -54,7 +95,7 @@ export function isPlainWaterLabel(text: string | null | undefined): boolean {
 
   const folded = fold(text);
 
-  return looksLikeWaterAnalysis(folded) || isMineralList(folded);
+  return isWaterAnalysisText(folded) || isMineralList(folded);
 }
 
 /** The evidence a plain water stands on: the category alone, no quantities. */

@@ -1,4 +1,5 @@
 import { isRecord, parseJson } from "./analysis";
+import { isWaterAnalysis } from "./plainWater";
 
 export type ContentCategory =
   | "ingredients"
@@ -277,6 +278,12 @@ export function detectContentCategoryHeuristic(
 
   if (trimmed.length < 8) {
     return { category: "unknown", confidence: 0, source: "heuristic" };
+  }
+
+  // The unit often appears only in the table's heading, so the rows carry no
+  // "measurements" and the scores below would call a water label unknown.
+  if (isWaterAnalysis(trimmed)) {
+    return { category: "chemical_composition", confidence: 0.9, source: "heuristic" };
   }
 
   const scores = scoreCategories(trimmed);

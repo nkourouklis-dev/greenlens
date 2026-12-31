@@ -1,4 +1,5 @@
 ﻿import { timedStage } from "./stageTiming";
+import { isWaterAnalysis, waterName } from "./plainWater";
 import { bindExecutionContext } from "./background";
 import {
   validateOcrRequest,
@@ -4159,6 +4160,27 @@ async function runAnalysis(
   const extraTexts = (requestBody.additionalLabelTexts ?? []).filter(
     (text) => text.trim().length > 0 && text.trim() !== confirmedText,
   );
+
+  // A water has no ingredient list and no nutrition table, only its mineral
+  // analysis. It is scored as what it is instead of being refused as an
+  // ungraded chemical analysis, which left the person with nothing to
+  // photograph.
+  const labelTexts = [confirmedText, ...extraTexts];
+
+  if (
+    requestBody.categoryOverride !== "ingredients" &&
+    requestBody.categoryOverride !== "nutrition" &&
+    labelTexts.some((text) => isWaterAnalysis(text)) &&
+    !labelTexts.some((text) => evaluateLabelText(text).hasIngredientHeading)
+  ) {
+    return runIngredientsAnalysis(
+      requestBody,
+      `Συστατικά: ${waterName(labelTexts)}`,
+      env,
+      origin,
+      requestId,
+    );
+  }
 
   if (extraTexts.length > 0) {
     return runFoodLabelsAnalysis(

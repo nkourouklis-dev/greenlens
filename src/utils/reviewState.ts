@@ -167,7 +167,7 @@ export function reviewState(input: {
     ...base,
     kind: "nothing",
     found: "Δεν βρέθηκε λίστα συστατικών ούτε πίνακας",
-    hint: "Φωτογράφισε την περιοχή με την ένδειξη «Συστατικά», «Ingredients» ή «INCI». Αν το κείμενο είναι σωστό, διόρθωσέ το παρακάτω.",
+    hint: "Φωτογράφισε την περιοχή με την ένδειξη «Συστατικά», «Ingredients» ή «INCI». Σε νερό, τον πίνακα με την ανάλυση (Ca, Mg, Na). Αν το κείμενο είναι σωστό, διόρθωσέ το παρακάτω.",
     canContinue: false,
     suggestedCategory: undefined,
   };
